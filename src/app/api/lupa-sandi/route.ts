@@ -16,8 +16,9 @@ import { BERLAKU_MENIT, buatKode, cocokKode } from "@/lib/server/lupa-sandi";
  * punya akun. Sandi baru menaikkan `versi`, jadi semua sesi lama akun itu
  * berhenti berlaku.
  *
- * Butuh RESEND_API_KEY dan ENQUIRY_FROM (pengirim yang sama dengan formulir
- * tamu). Tanpa keduanya, jawabannya terus terang: belum bisa mengirim email.
+ * Butuh pengirim email: SMTP_USER dan SMTP_PASS (kotak surat email Hostinger,
+ * lihat `notify.ts`), atau RESEND_API_KEY dan ENQUIRY_FROM. Tanpa itu,
+ * jawabannya terus terang: belum bisa mengirim email.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -29,8 +29,43 @@ export const oneLine = (v: string) => v.replace(/[\r\n]+/g, " ").slice(0, 120);
 
 export type Row = [string, string];
 
+const resendSiap = () => Boolean(process.env.RESEND_API_KEY && process.env.ENQUIRY_FROM);
+
+/**
+ * SMTP, untuk kotak surat biasa. Bawaannya email Hostinger
+ * (smtp.hostinger.com, port 465, SSL); cukup isi SMTP_USER (alamat lengkap
+ * kotak suratnya) dan SMTP_PASS. SMTP_HOST, SMTP_PORT, dan SMTP_FROM bisa
+ * diisi untuk penyedia lain.
+ */
+const smtpSiap = () => Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+
 export function mailConfigured() {
-  return Boolean(process.env.RESEND_API_KEY && process.env.ENQUIRY_FROM);
+  return resendSiap() || smtpSiap();
+}
+
+async function kirimSmtp(m: { to: string; subject: string; html: string; text: string; replyTo?: string }): Promise<string | null> {
+  const { createTransport } = await import("nodemailer");
+  const port = Number(process.env.SMTP_PORT) || 465;
+  const user = process.env.SMTP_USER!.trim();
+  const t = createTransport({
+    host: process.env.SMTP_HOST?.trim() || "smtp.hostinger.com",
+    port,
+    secure: port === 465,
+    auth: { user, pass: process.env.SMTP_PASS! },
+  });
+  try {
+    await t.sendMail({
+      from: process.env.SMTP_FROM?.trim() || `Unmehopa Management <${user}>`,
+      to: m.to,
+      replyTo: m.replyTo || undefined,
+      subject: oneLine(m.subject),
+      html: m.html,
+      text: m.text,
+    });
+    return null;
+  } catch (e) {
+    return `send-failed: ${String(e instanceof Error ? e.message : e).slice(0, 300)}`;
+  }
 }
 
 export function rowsToHtml(lead: string, rows: Row[], footer = "") {
@@ -69,10 +104,11 @@ export async function send({
   text: string;
   replyTo?: string;
 }): Promise<string | null> {
-  const key = process.env.RESEND_API_KEY;
-  const from = process.env.ENQUIRY_FROM;
-  if (!key || !from) return "not-configured";
   if (!to.trim()) return "no-recipient";
+  /* Resend bila dipasang, selain itu SMTP (email Hostinger). */
+  if (!resendSiap()) return smtpSiap() ? kirimSmtp({ to, subject, html, text, replyTo }) : "not-configured";
+  const key = process.env.RESEND_API_KEY!;
+  const from = process.env.ENQUIRY_FROM!;
 
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",

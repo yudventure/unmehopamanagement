@@ -6,7 +6,17 @@ import { LencanaJemput } from "@/components/jemput";
 import { Pill } from "@/components/ui/pill";
 import { CH, CHANNEL_LABELS } from "@/lib/data";
 import { fmtShort } from "@/lib/format";
+import type { BentrokStayRA } from "@/lib/pesan-stayra";
 import type { Booking, BookingStatus } from "@/lib/types";
+
+/** Hasil mencatat pesan Stay Raja Ampat, seperti kalender listing DAMPIER. */
+export type HasilStayRA =
+  | { jenis: "galat"; teks: string }
+  | {
+      jenis: "tertahan"; kode: string; nama: string; mulai: string; selesai: string; butuh: number;
+      kosong: string[]; bentrok: BentrokStayRA[]; teks: string;
+    }
+  | { jenis: "tercatat"; baru: boolean; berubah: boolean; kode: string; ids: string[]; dipaksa?: boolean };
 
 export interface PanelPesananProps {
   /** Boleh mencatat pesanan dan menandai tamu. Peran tanpa itu hanya melihat. */
@@ -15,8 +25,16 @@ export interface PanelPesananProps {
   onTambahBanyak: () => void;
   /** Teks pesan yang ditempel. Kembali berisi pesan bila tidak ada yang terbaca. */
   onBacaTeks: (teks: string) => string | null;
-  /** Screenshot. Kembali berisi pesan galat, atau null bila berhasil. */
-  onBacaGambar: (berkas: File) => Promise<string | null>;
+  /**
+   * Screenshot. Kembali berisi pesan galat, teks pesan baku Stay Raja Ampat
+   * untuk diperiksa di kotak, atau null bila dibuka di layar pemeriksaan.
+   */
+  onBacaGambar: (berkas: File) => Promise<string | { teks: string } | null>;
+  /** Teks memuat kode SRA: dicatat langsung, bukan lewat layar pemeriksaan. */
+  adaKodeStayRA: (teks: string) => boolean;
+  onCatatStayRA: (teks: string, paksa: boolean) => Promise<HasilStayRA>;
+  /** Membatalkan pesanan yang baru dicatat. Kembali berisi galat atau null. */
+  onBatalkanStayRA: (ids: string[]) => Promise<string | null>;
   sumberPesan: string;
   today: string;
   /** Booking yang boleh dilihat, beserta nama kamarnya. */
@@ -25,6 +43,7 @@ export interface PanelPesananProps {
   onBuka: (id: string) => void;
 }
 
+const HARI = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const tambahHari = (s: string, n: number) =>
   new Date(Date.parse(`${s}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
@@ -107,7 +126,13 @@ export function PanelPesanan(p: PanelPesananProps) {
   const [teks, setTeks] = useState("");
   const [pesan, setPesan] = useState("");
   const [sibuk, setSibuk] = useState(false);
+  const [mencatat, setMencatat] = useState(false);
+  const [hasil, setHasil] = useState<Extract<HasilStayRA, { jenis: "tercatat" }> | null>(null);
+  const [tahan, setTahan] = useState<Extract<HasilStayRA, { jenis: "tertahan" }> | null>(null);
+  /** Isi kotak berasal dari screenshot: diperiksa dulu, tidak langsung dicatat. */
+  const [dariGambar, setDariGambar] = useState(false);
   const berkas = useRef<HTMLInputElement>(null);
+  const kotak = useRef<HTMLTextAreaElement>(null);
 
   const [dari, sampai] = rentang(tab, p.today);
   const masuk = p.daftar
@@ -117,7 +142,23 @@ export function PanelPesanan(p: PanelPesananProps) {
     .filter(({ booking: b }) => aktif(b) && b.checkOut >= dari && b.checkOut <= sampai)
     .sort((a, b) => a.booking.checkOut.localeCompare(b.booking.checkOut));
 
+  const sra = p.adaKodeStayRA(teks);
+
+  const catat = async (isi: string, paksa = false) => {
+    if (!isi.trim() || mencatat) return;
+    setPesan(""); setHasil(null); setTahan(null);
+    setMencatat(true);
+    const h = await p.onCatatStayRA(isi, paksa);
+    setMencatat(false);
+    if (h.jenis === "galat") return setPesan(h.teks);
+    setTeks(""); setDariGambar(false);
+    if (h.jenis === "tertahan") return setTahan(h);
+    setHasil(h);
+  };
+
   const baca = () => {
+    if (sra) return void catat(teks);
+    setHasil(null); setTahan(null);
     const g = p.onBacaTeks(teks);
     setPesan(g ?? "");
     if (!g) setTeks("");
@@ -126,12 +167,22 @@ export function PanelPesanan(p: PanelPesananProps) {
   const gambar = async (f: File | undefined) => {
     if (!f) return;
     setSibuk(true);
-    setPesan("");
+    setPesan(""); setHasil(null); setTahan(null); setDariGambar(false);
     const g = await p.onBacaGambar(f);
     setSibuk(false);
-    setPesan(g ?? "");
+    if (g && typeof g === "object") {
+      setTeks(g.teks);
+      setDariGambar(true);
+      setTimeout(() => kotak.current?.focus(), 30);
+    } else setPesan(g ?? "");
     if (berkas.current) berkas.current.value = "";
   };
+
+  const dicatat = hasil ? p.daftar.filter((d) => hasil.ids.includes(d.booking.id)) : [];
+  const b0 = dicatat[0]?.booking;
+  const kamarDicatat = dicatat.map((d) => d.kamar).filter(Boolean).join(" dan ");
+  const malam = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+  const hariTgl = (d: string) => `${HARI[new Date(`${d}T00:00:00Z`).getUTCDay()]}, ${fmtShort(d)}`;
 
   const kartu = "rounded-3xl bg-white p-4 ring-1 ring-panel-garis";
   const judul = "text-[11px] font-bold tracking-[0.16em] text-panel-aksen uppercase";
@@ -152,25 +203,45 @@ export function PanelPesanan(p: PanelPesananProps) {
       )}
 
       {p.bolehCatat && (
-        <section className={kartu}>
+        <section className={kartu} data-tempel-stayra>
           <p className={judul}>Pesan {p.sumberPesan}</p>
           <p className="mt-2 text-[0.8125rem] leading-[1.5] text-panel-utama/75">
-            Tempel pesan booking WhatsApp {p.sumberPesan}, atau unggah screenshotnya. Hasilnya diperiksa dulu sebelum disimpan.
+            Salin pesan booking dari WhatsApp {p.sumberPesan}, lalu tempel di sini sebelum membalas. Kalau kamarnya kosong, tamunya langsung tercatat di kamar yang kosong dan Anda bisa membalas 1. Kalau bentrok dengan pesanan lain, Anda diberi tahu dulu.
+          </p>
+          <p className="mt-1 text-[0.8125rem] leading-[1.5] text-panel-utama/75">
+            Punya screenshot pesanannya? Unggah gambarnya, isinya dibaca lalu ditaruh di kotak untuk diperiksa.
           </p>
           <textarea
+            ref={kotak}
             value={teks}
+            disabled={mencatat || sibuk}
             onChange={(e) => { setTeks(e.target.value); setPesan(""); }}
-            rows={4}
-            placeholder="Tempel pesan di sini"
+            onPaste={(e) => {
+              /* Pesan Stay Raja Ampat yang ditempel langsung dicatat, seperti di DAMPIER. */
+              const t = e.clipboardData.getData("text");
+              if (t && p.adaKodeStayRA(t)) {
+                e.preventDefault();
+                setTeks(t);
+                setDariGambar(false);
+                void catat(t);
+              }
+            }}
+            rows={dariGambar ? 5 : 3}
+            placeholder="Mau booking SRA-…"
             aria-label={`Pesan ${p.sumberPesan}`}
-            className="mt-3 w-full resize-y rounded-2xl border border-panel-garis bg-panel-latar p-3 text-[0.875rem] text-panel-utama outline-none focus:border-panel-aksen"
+            className="mt-3 w-full resize-y rounded-2xl border border-panel-garis bg-panel-latar p-3 text-[0.875rem] text-panel-utama outline-none focus:border-panel-aksen disabled:opacity-60"
           />
+          {dariGambar && teks.trim() && (
+            <p className="mt-2 rounded-2xl bg-[#FFF4E0] px-3 py-2 text-[0.8125rem] leading-[1.5] text-[#4A2E00]">
+              Dibaca dari screenshot. Periksa nama, tanggal, dan jumlah kamarnya, betulkan kalau keliru, lalu tekan Catat pesanan ini.
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={baca} disabled={!teks.trim()}
+            <button type="button" onClick={baca} disabled={!teks.trim() || mencatat}
               className="cursor-pointer rounded-full border-none bg-panel-utama px-4 py-2 text-[0.8125rem] font-bold text-white hover:bg-panel-utama-2 disabled:cursor-not-allowed disabled:opacity-50">
-              Baca pesan
+              {mencatat ? "Mencatat…" : sra || !teks.trim() ? "Catat pesanan ini" : "Baca pesan"}
             </button>
-            <button type="button" onClick={() => berkas.current?.click()} disabled={sibuk}
+            <button type="button" onClick={() => berkas.current?.click()} disabled={sibuk || mencatat}
               className="cursor-pointer rounded-full border border-panel-utama bg-white px-4 py-2 text-[0.8125rem] font-bold text-panel-utama hover:bg-panel-latar disabled:cursor-wait disabled:opacity-60">
               {sibuk ? "Membaca…" : "Baca screenshot"}
             </button>
@@ -178,9 +249,88 @@ export function PanelPesanan(p: PanelPesananProps) {
               aria-label="Unggah screenshot" onChange={(e) => void gambar(e.target.files?.[0])} />
           </div>
           <p className="mt-2 text-[0.75rem] leading-[1.45] text-panel-utama/60">
-            Screenshot dikirim ke layanan AI untuk dibaca, dan tiap pembacaan berbiaya. Teks dibaca di sini tanpa dikirim ke mana pun.
+            Screenshot dikirim ke layanan AI untuk dibaca, dan tiap pembacaan berbiaya. Teks dibaca di sini tanpa dikirim ke mana pun. Pesan tanpa kode SRA dibuka di layar pemeriksaan dulu.
           </p>
-          {pesan && <p className="mt-2 text-[0.8125rem] font-medium text-panel-merah">{pesan}</p>}
+          {pesan && <p role="alert" className="mt-2 rounded-2xl bg-[#FDF1ED] px-3 py-2 text-[0.8125rem] font-semibold leading-[1.5] text-[#A63A22]">{pesan}</p>}
+
+          {tahan && (
+            <div role="alert" data-tertahan-stayra={tahan.kode}
+              className="mt-3 flex flex-col gap-[6px] rounded-2xl bg-[#FDF1ED] px-3 py-3 text-[0.8125rem] leading-[1.5] text-[#7A2614]">
+              <p className="font-bold">Potensi double booking. {tahan.kode} belum dicatat.</p>
+              <p>
+                {tahan.nama} · {fmtShort(tahan.mulai)} – {fmtShort(tahan.selesai)} · {malam(tahan.mulai, tahan.selesai)} malam ·{" "}
+                {tahan.butuh} kamar
+              </p>
+              <p>
+                {tahan.kosong.length
+                  ? `Yang kosong sepanjang inap hanya ${tahan.kosong.length}: ${tahan.kosong.join(", ")}.`
+                  : "Tidak ada kamar yang kosong sepanjang inap ini."}
+              </p>
+              {tahan.bentrok.length > 0 ? (
+                <ul className="m-0 flex list-none flex-col gap-[2px] p-0">
+                  {tahan.bentrok.slice(0, 8).map((x) => (
+                    <li key={x.malam}>
+                      <b>Malam {hariTgl(x.malam)}</b>: butuh {x.butuh}, kosong {x.kosong}
+                    </li>
+                  ))}
+                  {tahan.bentrok.length > 8 && <li>dan {tahan.bentrok.length - 8} malam lagi.</li>}
+                </ul>
+              ) : (
+                <p>Tiap malam masih ada kamar kosong, tapi tidak ada satu kamar yang kosong dari datang sampai pulang. Tamunya perlu pindah kamar di tengah inap.</p>
+              )}
+              <p>
+                Kalau kamarnya memang tidak cukup, balas 2 di WhatsApp untuk menolak. Kalau Anda sudah mengatur kamarnya, tekan Tetap catat: sisanya ditaruh di kamar yang paling sedikit bentroknya, lalu pindahkan lewat tombol Tinjau di pita bentrok kalender.
+              </p>
+              <div className="mt-1 flex flex-wrap gap-2">
+                <button type="button" disabled={mencatat} onClick={() => void catat(tahan.teks, true)}
+                  className="cursor-pointer rounded-full border border-[#A63A22] bg-white px-3 py-[6px] text-[0.8125rem] font-bold text-[#A63A22] disabled:opacity-60">
+                  Tetap catat
+                </button>
+                <button type="button" onClick={() => setTahan(null)}
+                  className="cursor-pointer rounded-full border border-panel-garis bg-white px-3 py-[6px] text-[0.8125rem] font-bold text-panel-utama">
+                  Jangan dicatat
+                </button>
+              </div>
+            </div>
+          )}
+
+          {hasil && (
+            <div role="status" data-hasil-stayra={hasil.kode}
+              className="mt-3 flex flex-col gap-[4px] rounded-2xl bg-[#FFF4E0] px-3 py-3 text-[0.8125rem] leading-[1.5] text-[#4A2E00]">
+              <p className="font-bold">
+                {!hasil.berubah
+                  ? `${hasil.kode} sudah ada di kalender${kamarDicatat ? ` (${kamarDicatat})` : ""}, tidak ada yang berubah.`
+                  : hasil.baru
+                    ? `${hasil.kode} tercatat di ${kamarDicatat || "kalender"}.`
+                    : `${hasil.kode} sudah ada di kalender, pesanannya diperbarui${kamarDicatat ? ` (${kamarDicatat})` : ""}.`}
+              </p>
+              {b0 && (
+                <p>
+                  {[b0.guest, `${fmtShort(b0.checkIn)} – ${fmtShort(b0.checkOut)}`, `${malam(b0.checkIn, b0.checkOut)} malam`,
+                    `${dicatat.length} kamar`, (() => { const n = dicatat.reduce((s, d) => s + (d.booking.pax ?? 0), 0); return n ? `${n} tamu` : ""; })()]
+                    .filter(Boolean).join(" · ")}
+                </p>
+              )}
+              {hasil.dipaksa && <p>Kamarnya tidak cukup, jadi ada yang ditaruh di kamar yang bentrok. Atur lewat tombol Tinjau di pita bentrok kalender.</p>}
+              {b0?.tanpaHarga && <p>Pendapatannya tidak tertulis di pesan, jadi pesanan ini ditandai belum berharga.</p>}
+              {dicatat.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => p.onBuka(dicatat[0].booking.id)}
+                    className="cursor-pointer rounded-full border border-panel-garis bg-white px-3 py-[6px] text-[0.8125rem] font-bold text-panel-utama">
+                    Lihat
+                  </button>
+                  <button type="button"
+                    onClick={() => {
+                      if (!window.confirm(`Batalkan ${hasil.kode} dari kalender?`)) return;
+                      void p.onBatalkanStayRA(hasil.ids).then((g) => (g ? setPesan(g) : setHasil(null)));
+                    }}
+                    className="cursor-pointer rounded-full border border-[#A63A22] bg-white px-3 py-[6px] text-[0.8125rem] font-bold text-[#A63A22]">
+                    Batalkan
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
 

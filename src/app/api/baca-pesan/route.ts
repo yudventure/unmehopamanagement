@@ -40,6 +40,11 @@ interface Usulan {
   room: string;
   catatan: string;
   total: number | null;
+  /** Kode Stay Raja Ampat ("SRA-83786") bila tertulis, beserta tipe dan jumlah kamarnya. */
+  kode: string;
+  unit: string;
+  jumlahKamar: number | null;
+  keterangan: string;
 }
 
 const TGL = /^\d{4}-\d{2}-\d{2}$/;
@@ -61,6 +66,10 @@ function rapikan(o: unknown): Usulan | null {
     room: teks(x.room, 40),
     catatan: teks(x.catatan, 300),
     total: Number.isFinite(total) && total > 0 ? Math.round(total) : null,
+    kode: /^SRA-?\d{3,12}$/i.test(teks(x.kode, 20).replace(/\s/g, "")) ? `SRA-${teks(x.kode, 20).replace(/\D/g, "")}` : "",
+    unit: teks(x.unit, 60),
+    jumlahKamar: Number.isFinite(Number(x.jumlahKamar)) && Number(x.jumlahKamar) > 0 && Number(x.jumlahKamar) < 30 ? Math.round(Number(x.jumlahKamar)) : null,
+    keterangan: teks(x.keterangan, 120),
   };
 }
 

@@ -42,7 +42,8 @@ import { WebsiteScreen } from "@/components/screens/website-screen";
 import { RangkaPanel, type Kabar, type NavGroup, type NavItem } from "@/components/rangka-panel";
 import { FilterKalender } from "@/components/filter-kalender";
 import { KalenderHero } from "@/components/kalender-hero";
-import { PanelPesanan } from "@/components/panel-pesanan";
+import { PanelPesanan, type HasilStayRA } from "@/components/panel-pesanan";
+import { adaKodeStayRA, aturKamar, bacaPesanStayRA, catatanStayRA, teksStayRA } from "@/lib/pesan-stayra";
 import { PesananMassalModal, type BarisSiap } from "@/components/pesanan-massal-modal";
 import { bacaPesan, type BarisPesan } from "@/lib/baca-pesan";
 import { RingkasanScreen, type Pintasan, type StokPerhatian } from "@/components/screens/ringkasan-screen";
@@ -1043,7 +1044,7 @@ export function BookingManager({
   );
 
   const bacaGambar = useCallback(
-    async (berkas: File): Promise<string | null> => {
+    async (berkas: File): Promise<string | { teks: string } | null> => {
       if (berkas.size > 5 * 1024 * 1024) return "Gambar terlalu besar. Maksimal 5 MB.";
       const data = await new Promise<string>((ok, gagal) => {
         const r = new FileReader();
@@ -1058,8 +1059,19 @@ export function BookingManager({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ gambar: data, jenis: berkas.type, hariIni: today, kamar: kamarPesan.map((r) => r.name) }),
         });
-        const o = (await res.json().catch(() => ({}))) as { galat?: string; baris?: BarisPesan[] };
+        type Bacaan = BarisPesan & { kode?: string; unit?: string; jumlahKamar?: number | null; keterangan?: string };
+        const o = (await res.json().catch(() => ({}))) as { galat?: string; baris?: Bacaan[] };
         if (!res.ok) return o.galat ?? `Server menjawab ${res.status}.`;
+        /* Pesanan Stay Raja Ampat jadi teks pesan baku di kotak, untuk diperiksa
+           lalu dicatat, seperti di DAMPIER. */
+        const sra = o.baris?.length === 1 ? o.baris[0] : null;
+        if (sra?.kode && sra.checkIn && sra.checkOut)
+          return {
+            teks: teksStayRA({
+              kode: sra.kode, nama: sra.guest, mulai: sra.checkIn, selesai: sra.checkOut, unit: sra.unit ?? "",
+              jumlahKamar: sra.jumlahKamar ?? 1, tamu: sra.pax, keterangan: sra.keterangan ?? "", nilai: sra.total,
+            }),
+          };
         const baris = (o.baris ?? []).map((b) => ({
           ...b,
           /* Nama kamar dari bacaan dicocokkan ke kamar yang ada. */
@@ -1073,6 +1085,118 @@ export function BookingManager({
       }
     },
     [kamarPesan, today],
+  );
+
+  /**
+   * Pesan Stay Raja Ampat langsung tercatat, seperti kalender listing mitra
+   * DAMPIER: kamarnya dipilih dari yang kosong sepanjang inap di unit yang
+   * sedang dibuka, kode SRA jadi kode pesanan (ditempel lagi berarti
+   * diperbarui), dan kalau kamarnya tidak cukup pesanannya ditahan dulu
+   * sampai orangnya menekan Tetap catat.
+   */
+  const catatStayRA = useCallback(
+    async (teks: string, paksa: boolean): Promise<HasilStayRA> => {
+      const p = bacaPesanStayRA(teks);
+      if ("galat" in p) return { jenis: "galat", teks: p.galat };
+      const unitAda = [...new Set(kamarPesan.map((r) => r.prop))];
+      if (unitAda.length === 0) return { jenis: "galat", teks: "Tidak ada kamar yang bisa dicatat di unit ini." };
+      if (unitAda.length > 1)
+        return { jenis: "galat", teks: "Buka kalender unitnya dulu (Turtle Homestay atau Eddo Homestay), supaya kamarnya dipilih dari unit itu. Lalu tempel lagi." };
+      const kamarUnit = kamarPesan;
+      const lama = scopedBookings.filter(
+        (b) => b.code === p.kode && b.src === "manual" && b.status !== "Cancelled" && b.status !== "Tidak datang",
+      );
+      const nama = p.nama || lama[0]?.guest || "Tamu Stay Raja Ampat";
+      const notes = catatanStayRA(p);
+      const sama =
+        lama.length === p.kamar &&
+        lama.every((b) => b.checkIn === p.mulai && b.checkOut === p.selesai && b.guest === nama && b.notes === notes);
+      if (sama) return { jenis: "tercatat", baru: false, berubah: false, kode: p.kode, ids: lama.map((b) => b.id) };
+
+      const atur = aturKamar(p.kamar, p.mulai, p.selesai, kamarUnit, scopedBookings, new Set(lama.map((b) => b.id)), lama.map((b) => b.roomId));
+      if (atur.kosong.length < p.kamar && !paksa) {
+        return {
+          jenis: "tertahan", kode: p.kode, nama, mulai: p.mulai, selesai: p.selesai, butuh: p.kamar,
+          kosong: atur.kosong.map((r) => r.name), bentrok: atur.bentrok, teks,
+        };
+      }
+      const kamarDipakai = [...atur.kosong, ...atur.cadangan].slice(0, p.kamar);
+      if (kamarDipakai.length < p.kamar) return { jenis: "galat", teks: `Unit ini hanya punya ${kamarUnit.length} kamar, pesanan ini meminta ${p.kamar}.` };
+
+      /* Tamu dan pendapatan dibagi per kamar; jumlahnya tetap sama dengan pesannya. */
+      const paxKamar: (number | null)[] = [];
+      for (const u of p.unit) {
+        const orang = u.dewasa + u.anak + u.bayi;
+        for (let i = 0; i < u.jumlah; i++)
+          paxKamar.push(orang ? Math.floor(orang / u.jumlah) + (i < orang % u.jumlah ? 1 : 0) || null : null);
+      }
+      const nilaiKamar = (i: number) =>
+        p.nilai ? Math.floor(p.nilai / p.kamar) + (i === 0 ? p.nilai % p.kamar : 0) : 0;
+
+      const stamp = { updatedAt: new Date().toISOString(), updatedBy: userName };
+      const perubahan: { id: string; patch: Partial<Booking> }[] = [];
+      const baru: Booking[] = [];
+      kamarDipakai.forEach((r, i) => {
+        const isi = {
+          roomId: r.id, guest: nama, pax: paxKamar[i] ?? null, checkIn: p.mulai, checkOut: p.selesai, notes,
+          total: nilaiKamar(i), ...(p.nilai ? {} : { tanpaHarga: true as const }),
+        };
+        if (lama[i]) perubahan.push({ id: lama[i].id, patch: { ...isi, ...(p.nilai ? { tanpaHarga: undefined } : {}) } });
+        else
+          baru.push({
+            id: `BK${Date.now().toString(36)}${i}`, code: p.kode, phone: "-", channel: "OTA lain", sumberNama: SUMBER_PESAN,
+            status: "Confirmed", src: "manual", createdAt: today, ...isi, ...stamp,
+          });
+      });
+      const sisa = lama.slice(kamarDipakai.length);
+      for (const b of sisa) perubahan.push({ id: b.id, patch: { status: "Cancelled" } });
+
+      setBookings((prev) =>
+        prev
+          .map((b) => {
+            const u = perubahan.find((x) => x.id === b.id);
+            return u ? { ...b, ...u.patch, ...stamp } : b;
+          })
+          .concat(baru),
+      );
+      if (lokal) {
+        const gagal: string[] = [];
+        for (const b of baru) {
+          const g = await kirim("/api/pesanan", "POST", b);
+          if (g) gagal.push(g);
+        }
+        for (const u of perubahan) {
+          const g = await kirim("/api/pesanan", "PATCH", { id: u.id, ...u.patch });
+          if (g) gagal.push(g);
+        }
+        void muatBuku();
+        if (gagal.length) return { jenis: "galat", teks: `${p.kode} belum tersimpan di server: ${gagal[0]}` };
+      }
+      const ids = [...perubahan.filter((u) => u.patch.status !== "Cancelled").map((u) => u.id), ...baru.map((b) => b.id)];
+      return {
+        jenis: "tercatat", baru: lama.length === 0, berubah: true, kode: p.kode, ids,
+        dipaksa: atur.kosong.length < p.kamar,
+      };
+    },
+    [kamarPesan, scopedBookings, userName, today, lokal, muatBuku],
+  );
+
+  const batalkanStayRA = useCallback(
+    async (ids: string[]): Promise<string | null> => {
+      const stamp = { updatedAt: new Date().toISOString(), updatedBy: userName };
+      setBookings((prev) => prev.map((b) => (ids.includes(b.id) ? { ...b, status: "Cancelled" as const, ...stamp } : b)));
+      if (!lokal) return null;
+      for (const id of ids) {
+        const g = await kirim("/api/pesanan", "PATCH", { id, status: "Cancelled" });
+        if (g) {
+          void muatBuku();
+          return g;
+        }
+      }
+      void muatBuku();
+      return null;
+    },
+    [userName, lokal, muatBuku],
   );
 
   const simpanBanyak = useCallback(
@@ -2185,6 +2309,9 @@ export function BookingManager({
                         onTambahBanyak={() => setMassal({ awal: [], sumber: "" })}
                         onBacaTeks={bacaTeks}
                         onBacaGambar={bacaGambar}
+                        adaKodeStayRA={adaKodeStayRA}
+                        onCatatStayRA={catatStayRA}
+                        onBatalkanStayRA={batalkanStayRA}
                         sumberPesan={SUMBER_PESAN}
                         today={today}
                         daftar={daftarPanel}

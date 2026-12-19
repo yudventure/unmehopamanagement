@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 import { databaseReady, db } from "@/lib/db";
 import { SESSION_COOKIE, valid } from "@/lib/session";
 import { PROPERTIES } from "@/lib/data";
+import { lihatUang } from "@/lib/peran";
+import { akunMasuk, samarkanNominal } from "@/lib/server/akses";
 
 /**
  * Satu permintaan untuk seluruh kisi sebulan.
@@ -84,6 +86,9 @@ export async function GET(req: Request) {
   if (!databaseReady()) {
     return NextResponse.json({ configured: false });
   }
+  /* Pendapatan hanya untuk pemilik dan developer: nilai, pembayaran, dan nominal di catatan dibuang untuk yang lain. */
+  const akun = await akunMasuk();
+  const uang = !!akun && lihatUang(akun.peran);
 
   const url = new URL(req.url);
   const from = tanggal(url.searchParams.get("from"));
@@ -160,15 +165,15 @@ export async function GET(req: Request) {
       channel: b.channel,
       status: b.status,
       source: b.source,
-      totalAmount: b.totalAmount === null ? null : Number(b.totalAmount),
-      notes: b.notes,
+      totalAmount: !uang || b.totalAmount === null ? null : Number(b.totalAmount),
+      notes: uang || !b.notes ? b.notes : samarkanNominal(b.notes),
       conflictGroup: b.conflictGroup,
       createdAt: b.createdAt.toISOString(),
       /* Null kalau belum ada satu pun pembayaran tercatat untuk booking ini,
          dan itu berbeda dari nol. Yang menerima memakai bedanya untuk
          memutuskan apakah piutang bisa dihitung sama sekali: tanpa satu pun
          pembayaran, piutang akan terhitung sebesar seluruh pendapatan. */
-      paid: b.payments.length
+      paid: uang && b.payments.length
         ? b.payments.reduce((jml, p) => jml + Number(p.amount), 0)
         : null,
     })),

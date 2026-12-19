@@ -47,12 +47,12 @@ export const LABEL_PERAN: Record<Peran, string> = {
 };
 
 export const KET_PERAN: Record<Peran, string> = {
-  developer: "Memegang sistem. Akses penuh, termasuk akun.",
-  pemilik: "Akses penuh seperti developer: semua pengaturan, kunci, dan akun.",
-  gm: "Melihat semua unit dan angka rupiah, dan melihat Pengaturan. Tidak mengubah pengaturan, kunci, atau akun.",
-  manajer: "Mengelola unitnya sendiri: kalender, laporan dan angka rupiah, kamar, sinkronisasi, dan website unitnya. Tidak melihat unit lain dan tidak mengatur akun.",
+  developer: "Memegang sistem. Akses penuh, termasuk akun dan pendapatan.",
+  pemilik: "Akses penuh seperti developer: semua pengaturan, kunci, akun, dan pendapatan.",
+  gm: "Melihat semua unit dan melihat Pengaturan. Tanpa pendapatan. Tidak mengubah pengaturan, kunci, atau akun.",
+  manajer: "Mengelola unitnya sendiri: kalender, laporan okupansi, kamar dan harganya, sinkronisasi, dan website unitnya. Tanpa pendapatan. Tidak melihat unit lain dan tidak mengatur akun.",
   hrd: "Melihat daftar pengguna dan perannya.",
-  keuangan: "Laporan dan angka rupiah semua unit, serta kalender.",
+  keuangan: "Laporan okupansi, kalender, dan harga kamar semua unit; melihat SDM dan gudang. Pendapatan hanya untuk pemilik dan developer.",
   pr: "Mengelola isi website dan media sosial, dan melihat statistik pengunjung kedua situs.",
   staf: "Kalender dan kamar di properti yang diizinkan. Tanpa angka rupiah.",
 };
@@ -75,8 +75,19 @@ export const ubahPengaturan = (p: Peran) => aksesPenuh(p);
 export const lihatSemua = (p: Peran) =>
   p === "developer" || p === "pemilik" || p === "gm";
 
-/** Melihat angka rupiah. */
-export const lihatUang = (p: Peran) =>
+/**
+ * Melihat pendapatan: nilai pesanan, pembayaran, piutang, laporan rupiah, dan
+ * Keuangan & Aset. Hanya pemilik dan developer, keputusan pemilik 19 Des 2026.
+ * Server juga membuang angkanya untuk peran lain (`tanpaUang`), bukan hanya
+ * layarnya yang menyembunyikan.
+ */
+export const lihatUang = (p: Peran) => p === "developer" || p === "pemilik";
+
+/**
+ * Melihat harga kamar per malam (tarif yang tertulis di website), bukan
+ * pendapatan. Yang mengatur kamar dan menjawab tamu perlu tahu harganya.
+ */
+export const lihatTarif = (p: Peran) =>
   p === "developer" || p === "pemilik" || p === "gm" || p === "keuangan" || p === "manajer";
 
 /**
@@ -90,13 +101,14 @@ export const ubahKamar = (p: Peran) => lihatSemua(p) || p === "manajer";
  * yang boleh disentuh akun itu; "baca" hanya melihat. Staf hanya mencatat
  * keluar masuk barang (dibatasi lagi di server per koleksi).
  *
- *   keuangan  developer, pemilik, GM, keuangan, manajer unit: tulis
+ *   keuangan  developer, pemilik: tulis (pendapatan)
  *   sdm       developer, pemilik, GM, HRD, manajer unit: tulis; keuangan: baca
  *   gudang    developer, pemilik, GM, manajer unit, staf: tulis; keuangan: baca
  */
 export function aksesModul(p: Peran, m: Modul): "tulis" | "baca" | null {
   const penuh = p === "developer" || p === "pemilik" || p === "gm" || p === "manajer";
-  if (m === "keuangan") return penuh || p === "keuangan" ? "tulis" : null;
+  /* Keuangan & Aset berisi pemasukan dan laba: pendapatan, jadi hanya pemilik dan developer. */
+  if (m === "keuangan") return lihatUang(p) ? "tulis" : null;
   if (m === "sdm") return penuh || p === "hrd" ? "tulis" : p === "keuangan" ? "baca" : null;
   return penuh || p === "staf" ? "tulis" : p === "keuangan" ? "baca" : null;
 }
@@ -115,15 +127,15 @@ export function layarUntuk(p: Peran): Screen[] {
     case "pemilik":
       return ["ringkasan", "kalender", "laporan", "properti", "sinkron", "lama", "website", "statistik", "keuangan", "sdm", "gudang", "pengaturan", "pengguna"];
     case "gm":
-      return ["ringkasan", "kalender", "laporan", "properti", "sinkron", "lama", "website", "statistik", "keuangan", "sdm", "gudang", "pengaturan", "pengguna"];
+      return ["ringkasan", "kalender", "laporan", "properti", "sinkron", "lama", "website", "statistik", "sdm", "gudang", "pengaturan", "pengguna"];
     case "manajer":
       /* Semua yang berkaitan dengan unitnya. Datanya dibatasi ke unit itu di
          tiap rute server; menu hanya menampilkannya. */
-      return ["ringkasan", "kalender", "laporan", "properti", "sinkron", "website", "statistik", "keuangan", "sdm", "gudang", "lama"];
+      return ["ringkasan", "kalender", "laporan", "properti", "sinkron", "website", "statistik", "sdm", "gudang", "lama"];
     case "staf":
       return ["ringkasan", "kalender", "properti", "gudang"];
     case "keuangan":
-      return ["ringkasan", "laporan", "kalender", "keuangan", "sdm", "gudang"];
+      return ["ringkasan", "laporan", "kalender", "sdm", "gudang"];
     case "hrd":
       return ["ringkasan", "sdm", "pengguna"];
     case "pr":

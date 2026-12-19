@@ -56,7 +56,7 @@ export function rowsToHtml(lead: string, rows: Row[], footer = "") {
  * the same key, the same sender and the same call, to a different inbox.
  * Whose inbox is the only thing that ever differed.
  */
-async function send({
+export async function send({
   to,
   subject,
   html,

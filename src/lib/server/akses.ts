@@ -38,3 +38,22 @@ export async function propertiKamar(roomId: string): Promise<PropertyKey | null>
 
 /** Boleh mencatat dan mengubah pesanan: yang punya Kalender, kecuali keuangan yang hanya melihat. */
 export const bolehCatat = (a: Akun) => bolehLayar(a, "kalender") && a.peran !== "keuangan";
+
+/** Nominal rupiah di teks bebas: "Rp 1.020.000", "IDR 6400000", "6.400.000 IDR". */
+const NOMINAL = /(?:\bRp\.?|\bIDR)\s?\d[\d.,]*|\d[\d.,]*\s?(?:IDR|rupiah)\b/gi;
+
+/** Menyamarkan nominal rupiah di catatan untuk peran yang tidak melihat pendapatan. */
+export const samarkanNominal = (t: string) => t.replace(NOMINAL, "Rp •••");
+
+/**
+ * Pesanan tanpa pendapatan, untuk peran yang tidak `lihatUang`: nilai dan
+ * pembayaran dibuang di server, dan nominal di catatan (misalnya komisi dari
+ * impor Booking.com) disamarkan. Layar juga menyembunyikannya, tapi yang
+ * menjaga adalah ini: yang tidak dikirim tidak bisa dibuka lewat alat
+ * pengembang peramban.
+ */
+export function tanpaUang<T extends { total: number; paid?: number; notes: string }>(b: T): T {
+  const { paid: _p, ...sisa } = b;
+  void _p;
+  return { ...sisa, total: 0, notes: samarkanNominal(b.notes) } as T;
+}

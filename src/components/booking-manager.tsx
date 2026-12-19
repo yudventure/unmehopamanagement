@@ -35,7 +35,7 @@ import {
   type SesiLama,
 } from "@/lib/sistem-lama-bentuk";
 import { SyncScreen } from "@/components/screens/sync-screen";
-import { LABEL_PERAN, aksesPenuh, layarUntuk, lihatSemua, lihatUang, ubahKamar } from "@/lib/peran";
+import { LABEL_PERAN, aksesPenuh, layarUntuk, lihatSemua, lihatTarif, lihatUang, ubahKamar } from "@/lib/peran";
 import type { AkunPublik } from "@/lib/server/akun";
 import { UsersScreen } from "@/components/screens/users-screen";
 import { WebsiteScreen } from "@/components/screens/website-screen";
@@ -439,6 +439,8 @@ export function BookingManager({
   const layar = layarUntuk(akun.peran);
   const isOwner = lihatSemua(akun.peran);
   const showMoney = lihatUang(akun.peran) && !modeStaf;
+  /** Harga kamar per malam, bukan pendapatan: tetap terlihat oleh yang mengatur kamar. */
+  const showTarif = lihatTarif(akun.peran) && !modeStaf;
   const perDay = bookingPerHari;
 
   const currentUser = users.find((u) => u.email === loginEmail);
@@ -1803,12 +1805,12 @@ export function BookingManager({
       location: p.location,
       rooms: `${rs.length} kamar`,
       occ: cap ? `${Math.round((soldNights / cap) * 100)}%` : "0%",
-      price: showMoney ? fmt(Math.min(...rs.map((r) => r.rate))) + "+" : "",
+      price: showTarif ? fmt(Math.min(...rs.map((r) => r.rate))) + "+" : "",
       roomList: rs.map((r) => ({
         id: r.id,
         name: r.name,
         cap: r.cap,
-        price: showMoney ? fmt(r.rate) : "",
+        price: showTarif ? fmt(r.rate) : "",
         rate: r.rate,
         ical: sambungan.some((f) => f.roomId === r.id)
           ? `${sambungan.filter((f) => f.roomId === r.id).length} situs`
@@ -2063,7 +2065,7 @@ export function BookingManager({
                   <PropertyScreen
                     compact={phone}
                     cards={propertyCards.filter((c) => filterProp === "all" || c.key === filterProp)}
-                    showMoney={showMoney}
+                    showMoney={showTarif}
                     canEdit={ubahKamar(akun.peran)}
                     onSaveRoom={saveRoom}
                     onDeleteRoom={deleteRoom}

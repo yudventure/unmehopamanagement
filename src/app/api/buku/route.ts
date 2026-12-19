@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { akunMasuk, bolehLayar, propertiBoleh, tidakAda } from "@/lib/server/akses";
+import { lihatUang } from "@/lib/peran";
+import { akunMasuk, bolehLayar, propertiBoleh, tanpaUang, tidakAda } from "@/lib/server/akses";
 import { ambilKamar, ambilPesanan, bacaSemua, bookingDariLuar, daftarSambungan } from "@/lib/server/buku";
 
 /**
@@ -21,7 +22,7 @@ export async function GET() {
   ]);
   return NextResponse.json({
     kamar,
-    pesanan: [...manual, ...luar],
+    pesanan: lihatUang(akun.peran) ? [...manual, ...luar] : [...manual, ...luar].map(tanpaUang),
     /* Hanya sambungan di kamar yang boleh disentuh akun ini; tautan ekspornya
        memuat rahasia. */
     sambungan: bolehLayar(akun, "sinkron")

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { akunMasuk, bolehCatat, galat, propertiBoleh, tidakAda } from "@/lib/server/akses";
+import { lihatUang } from "@/lib/peran";
+import { akunMasuk, bolehCatat, galat, propertiBoleh, tanpaUang, tidakAda } from "@/lib/server/akses";
 import { ambilKamar, ambilPesanan, tambahPesanan, ubahPesanan } from "@/lib/server/buku";
 import type { Booking, BookingStatus } from "@/lib/types";
 
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
     updatedAt: new Date().toISOString(), updatedBy: akun.nama,
   };
   if (!(await tambahPesanan(b))) return galat("Pesanan itu sudah ada.", 409);
-  return NextResponse.json({ pesanan: b });
+  return NextResponse.json({ pesanan: lihatUang(akun.peran) ? b : tanpaUang(b) });
 }
 
 export async function PATCH(req: Request) {
@@ -64,7 +65,8 @@ export async function PATCH(req: Request) {
     patch.status = o.status as BookingStatus;
   }
   if (o.notes !== undefined) patch.notes = teks(o.notes, 400);
-  if (o.paid !== undefined && Number.isFinite(Number(o.paid)) && Number(o.paid) >= 0) patch.paid = Math.round(Number(o.paid));
+  /* Pembayaran adalah pendapatan: hanya yang boleh melihatnya yang boleh mencatatnya. */
+  if (lihatUang(akun.peran) && o.paid !== undefined && Number.isFinite(Number(o.paid)) && Number(o.paid) >= 0) patch.paid = Math.round(Number(o.paid));
   const baru = await ubahPesanan(id, patch);
-  return NextResponse.json({ pesanan: baru });
+  return NextResponse.json({ pesanan: baru && !lihatUang(akun.peran) ? tanpaUang(baru) : baru });
 }

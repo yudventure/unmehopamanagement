@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+
+import { LupaSandi } from "@/components/lupa-sandi";
 import { BrandLogo } from "@/components/brand-logo";
 import { LoginIllustration } from "@/components/login-illustration";
 
@@ -161,6 +163,7 @@ export function LoginScreen({
   /* Cosmetic until real sessions land — there is nothing yet to remember. */
   const [remember, setRemember] = useState(false);
   const [showReset, setShowReset] = useState(false);
+  const [selesaiReset, setSelesaiReset] = useState(false);
   /* Off until asked for, and never remembered between visits: a password
      left readable on a shared laptop is the thing this button exists to make
      optional, not the thing it should default to. */
@@ -277,9 +280,19 @@ export function LoginScreen({
           )}
 
           {showReset && !plain && (
-            <div className="mt-[10px] rounded-[10px] bg-teal-tint px-[13px] py-[9px] text-[12px] leading-[1.5] text-slate">
-              Hubungi developer atau pemilik untuk mengatur ulang kata sandi
-              Anda dari halaman Pengguna.
+            <LupaSandi
+              emailAwal={email}
+              onSelesai={(e) => {
+                setShowReset(false);
+                setSelesaiReset(true);
+                onEmail(e);
+                onPassword("");
+              }}
+            />
+          )}
+          {selesaiReset && !showReset && (
+            <div role="status" className="mt-[10px] rounded-[10px] bg-teal-tint px-[13px] py-[9px] text-[12.5px] leading-[1.5] font-medium text-teal-deep">
+              Kata sandi sudah diganti. Masuk dengan kata sandi baru Anda.
             </div>
           )}
 

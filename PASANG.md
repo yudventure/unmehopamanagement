@@ -124,7 +124,7 @@ bisa dipakai:
 | `DATABASE_URL` | kalender kosong dan booking tidak tersimpan; tidak ada data contoh |
 | `DIRECT_URL` | migrasi database tidak bisa jalan dari Actions |
 | `CMS_PASSWORD` | tab Website menolak menyimpan |
-| `RESEND_API_KEY`, `ENQUIRY_FROM` | tombol Kirim beralih membuka WhatsApp |
+| `RESEND_API_KEY`, `ENQUIRY_FROM` | tombol Kirim beralih membuka WhatsApp, dan **Lupa kata sandi** di layar masuk tidak bisa mengirim kode (layar memberi tahu untuk menghubungi developer atau pemilik) |
 | `MIDTRANS_SERVER_KEY` | tombol bayar bertanya lewat formulir, bukan menagih |
 
 Semuanya opsional dalam arti aplikasinya tetap menyala tanpa itu, dan matinya
@@ -266,10 +266,15 @@ dibuat ulang.
    dan kata sandi (paling sedikit 10 huruf). Kunci ini hanya dipakai di sini.
 3. Sesudahnya, **Pengguna & Peran** di dashboard dipakai untuk menambah akun,
    mengganti peran, dan menonaktifkan. Peran: Developer, Pemilik (akses penuh),
-   Admin (semua properti dan angka rupiah, tanpa mengatur akun), Staf
-   (properti yang diizinkan, tanpa angka rupiah).
-4. Lupa kata sandi: developer atau pemilik menyetel ulang dari halaman
-   Pengguna. Menyetel ulang mengeluarkan sesi lama orang itu.
+   General Manager, Manajer unit, HRD, Keuangan, Public Relation, Staf.
+   Pendapatan (nilai pesanan, pembayaran, Keuangan & Aset) hanya terlihat
+   oleh developer dan pemilik.
+4. Lupa kata sandi: di layar masuk, tekan **Lupa kata sandi?**, isi email
+   akun, lalu masukkan kode enam angka yang dikirim ke email itu dan buat
+   kata sandi baru. Kodenya berlaku 10 menit dan hangus sesudah 5 kali salah.
+   Kata sandi baru mengeluarkan semua sesi lama akun itu. Butuh
+   `RESEND_API_KEY` dan `ENQUIRY_FROM`; tanpa keduanya layar meminta orang
+   itu menghubungi developer atau pemilik.
 
 Developer atau pemilik terakhir yang aktif tidak bisa dinonaktifkan atau
 diturunkan, supaya tidak ada yang mengunci diri dari dashboard.

@@ -65,6 +65,27 @@ export async function PATCH(req: Request) {
     patch.status = o.status as BookingStatus;
   }
   if (o.notes !== undefined) patch.notes = teks(o.notes, 400);
+  /* Memperbarui pesanan Stay Raja Ampat yang ditempel lagi: nama, jumlah
+     tamu, tanggal, dan kamar. Hanya untuk pesanan yang dicatat di sini. */
+  if (o.guest !== undefined || o.pax !== undefined || o.checkIn !== undefined || o.checkOut !== undefined || o.roomId !== undefined) {
+    if (ada.src !== "manual") return galat("Pesanan dari situs luar diubah di situs itu.", 409);
+    if (o.guest !== undefined) patch.guest = teks(o.guest, 80) || ada.guest;
+    if (o.pax !== undefined) patch.pax = Number.isFinite(Number(o.pax)) && Number(o.pax) > 0 ? Math.round(Number(o.pax)) : null;
+    const checkIn = o.checkIn !== undefined ? teks(o.checkIn, 10) : ada.checkIn;
+    const checkOut = o.checkOut !== undefined ? teks(o.checkOut, 10) : ada.checkOut;
+    if (!TGL.test(checkIn) || !TGL.test(checkOut) || checkOut <= checkIn) return galat("Tanggalnya tidak sah.");
+    patch.checkIn = checkIn;
+    patch.checkOut = checkOut;
+    if (o.roomId !== undefined) {
+      const roomId = teks(o.roomId, 20);
+      if (!(await kamarBoleh(props, roomId))) return galat("Kamar itu tidak ada atau bukan unit Anda.", 403);
+      patch.roomId = roomId;
+    }
+  }
+  if (lihatUang(akun.peran) && o.total !== undefined && Number.isFinite(Number(o.total)) && Number(o.total) >= 0) {
+    patch.total = Math.round(Number(o.total));
+    patch.tanpaHarga = o.tanpaHarga === true ? true : undefined;
+  }
   /* Pembayaran adalah pendapatan: hanya yang boleh melihatnya yang boleh mencatatnya. */
   if (lihatUang(akun.peran) && o.paid !== undefined && Number.isFinite(Number(o.paid)) && Number(o.paid) >= 0) patch.paid = Math.round(Number(o.paid));
   const baru = await ubahPesanan(id, patch);

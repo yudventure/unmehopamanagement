@@ -1,5 +1,8 @@
 "use client";
 
+import { useState } from "react";
+
+import { Modal, ModalHeader } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
 import { activeColors, roleColors } from "@/lib/pills";
 import { LABEL_PERAN } from "@/lib/peran";
@@ -11,6 +14,8 @@ export interface UsersScreenProps {
   compact: boolean;
   onOpenInvite: () => void;
   onToggleUser: (user: User) => void;
+  /** Menghapus akun selamanya. Kembali berisi pesan galat, atau null bila berhasil. */
+  onDeleteUser: (user: User) => Promise<string | null>;
   /** Hanya developer dan pemilik yang boleh menambah dan menonaktifkan akun. */
   bolehAtur: boolean;
   /** Email akun yang sedang masuk; dirinya sendiri tidak bisa dinonaktifkan. */
@@ -18,8 +23,8 @@ export interface UsersScreenProps {
 }
 
 const TABLE_GRID = {
-  gridTemplateColumns: "1.6fr .8fr 1.1fr .7fr .9fr",
-  minWidth: 640,
+  gridTemplateColumns: "1.5fr .8fr 1fr .6fr 1.3fr",
+  minWidth: 720,
 };
 
 const TOGGLE_BUTTON =
@@ -30,9 +35,17 @@ export function UsersScreen({
   compact,
   onOpenInvite,
   onToggleUser,
+  onDeleteUser,
   bolehAtur,
   emailSaya,
 }: UsersScreenProps) {
+  const [hapus, setHapus] = useState<User | null>(null);
+  const tombolHapus = (u: User, lebar = false) => (
+    <button type="button" onClick={() => setHapus(u)}
+      className={`${TOGGLE_BUTTON} border-danger-line text-danger-ink hover:bg-danger-tint ${lebar ? "mt-2 w-full" : ""}`}>
+      Hapus
+    </button>
+  );
   return (
     <div>
       <div className="mb-5 flex flex-wrap items-end gap-4">
@@ -102,6 +115,7 @@ export function UsersScreen({
                   {u.active ? "Nonaktifkan" : "Aktifkan kembali"}
                 </button>
               )}
+              {bolehAtur && u.email !== emailSaya && tombolHapus(u, true)}
             </div>
           ))}
         </div>
@@ -137,10 +151,11 @@ export function UsersScreen({
                   {u.active ? "Aktif" : "Nonaktif"}
                 </Pill>
               </div>
-              <div>
+              <div className="flex flex-wrap gap-2">
                 {!bolehAtur || u.email === emailSaya ? (
                   <span className="text-[12.5px] text-slate-mute">—</span>
                 ) : (
+                  <>
                   <button
                     type="button"
                     onClick={() => onToggleUser(u)}
@@ -153,6 +168,8 @@ export function UsersScreen({
                   >
                     {u.active ? "Nonaktifkan" : "Aktifkan kembali"}
                   </button>
+                  {tombolHapus(u)}
+                  </>
                 )}
               </div>
             </div>
@@ -164,8 +181,40 @@ export function UsersScreen({
       <div className="mt-[14px] text-[12.5px] leading-[1.6] text-slate-mute">
         Undangan dikirim lewat email berisi tautan pembuatan kata sandi. Akun
         yang dinonaktifkan kehilangan akses langsung tanpa menghapus jejak audit
-        booking yang pernah diinput.
+        booking yang pernah diinput. Akun yang dihapus hilang dari daftar ini
+        untuk selamanya; nama di riwayat booking tetap ada.
       </div>
+
+      {hapus && <KonfirmasiHapus user={hapus} onHapus={onDeleteUser} onClose={() => setHapus(null)} />}
     </div>
+  );
+}
+
+function KonfirmasiHapus({ user, onHapus, onClose }: { user: User; onHapus: UsersScreenProps["onDeleteUser"]; onClose: () => void }) {
+  const [galat, setGalat] = useState("");
+  const [sibuk, setSibuk] = useState(false);
+  const jalankan = async () => {
+    setSibuk(true);
+    const g = await onHapus(user);
+    setSibuk(false);
+    if (g) setGalat(g);
+    else onClose();
+  };
+  return (
+    <Modal onClose={onClose} z={70} maxWidth={440} labelledBy="hapus-akun-title">
+      <ModalHeader id="hapus-akun-title" title="Hapus akun?" onClose={onClose} />
+      <p className="mt-1 text-[13.5px] leading-[1.55] text-slate">
+        <b className="text-ink">{user.name}</b> ({user.email}) tidak bisa masuk lagi, dan akunnya hilang dari daftar
+        untuk selamanya. Nama di riwayat booking tetap ada. Kalau hanya untuk sementara, pakai <b>Nonaktifkan</b>.
+      </p>
+      {galat && <div className="mt-3 text-[12.5px] text-danger-ink">{galat}</div>}
+      <div className="mt-5 flex gap-[10px]">
+        <button type="button" onClick={onClose} className="flex-1 cursor-pointer rounded-xl border border-line-strong bg-surface px-4 py-3 text-[13.5px]">Batal</button>
+        <button type="button" disabled={sibuk} onClick={() => void jalankan()}
+          className="flex-1 cursor-pointer rounded-xl border-none bg-danger px-4 py-3 text-[13.5px] font-medium text-white disabled:cursor-wait disabled:opacity-60">
+          {sibuk ? "Menghapus…" : "Hapus akun"}
+        </button>
+      </div>
+    </Modal>
   );
 }

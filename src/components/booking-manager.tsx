@@ -1168,6 +1168,24 @@ export function BookingManager({
     [flash],
   );
 
+  const deleteUser = useCallback(
+    async (user: User): Promise<string | null> => {
+      const res = await fetch("/api/akun", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: user.email }),
+      }).catch(() => null);
+      if (!res?.ok) {
+        const o = (await res?.json().catch(() => ({}))) as { galat?: string } | undefined;
+        return o?.galat ?? "Tidak bisa menghapus akun.";
+      }
+      setUsers((prev) => prev.filter((u) => u.id !== user.id));
+      flash(`Akun ${user.name} dihapus.`);
+      return null;
+    },
+    [flash],
+  );
+
   const sendInvite = useCallback(async () => {
     if (!invite.name.trim() || !invite.email.trim() || !invite.sandi) {
       flash("Nama, email, dan kata sandi awal wajib diisi.");
@@ -2135,6 +2153,7 @@ export function BookingManager({
                     users={users}
                     onOpenInvite={() => setInviteOpen(true)}
                     onToggleUser={toggleUser}
+                    onDeleteUser={deleteUser}
                     bolehAtur={aksesPenuh(akun.peran)}
                     emailSaya={akun.email}
                   />

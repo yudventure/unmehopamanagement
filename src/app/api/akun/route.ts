@@ -97,3 +97,34 @@ export async function PATCH(req: Request) {
   if (!hasil) return galat("Akun tidak ditemukan.", 404);
   return NextResponse.json({ akun: publik(hasil) });
 }
+
+/**
+ * Menghapus akun untuk selamanya. Hanya developer dan pemilik, tidak untuk
+ * akunnya sendiri, dan harus tersisa satu developer atau pemilik yang aktif.
+ * Jejak di booking (`updatedBy`) menyimpan nama, bukan akun, jadi tetap
+ * terbaca sesudah akunnya dihapus. Sesi orang itu langsung berhenti karena
+ * akunnya tidak ditemukan lagi.
+ */
+export async function DELETE(req: Request) {
+  const saya = await pemanggil();
+  if (!saya) return tolak();
+  const o = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const email = rapikanEmail(o.email);
+  if (email === saya.email) return galat("Akun Anda sendiri tidak bisa dihapus dari sini.", 409);
+
+  let ada = false;
+  let terkunci = false;
+  await ubahAkun((daftar) => {
+    if (!daftar.some((a) => a.email === email)) return daftar;
+    ada = true;
+    const sisa = daftar.filter((a) => a.email !== email);
+    if (!sisa.some((a) => a.aktif && aksesPenuh(a.peran))) {
+      terkunci = true;
+      return daftar;
+    }
+    return sisa;
+  });
+  if (!ada) return galat("Akun tidak ditemukan.", 404);
+  if (terkunci) return galat("Harus tersisa satu developer atau pemilik yang aktif.", 409);
+  return NextResponse.json({ ok: true });
+}

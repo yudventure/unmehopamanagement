@@ -81,6 +81,8 @@ export async function GET() {
   need("GITHUB_REPO", "CMS tidak tahu harus menulis ke mana");
   need("RESEND_API_KEY", "tombol Kirim beralih membuka WhatsApp");
   need("ENQUIRY_FROM", "sama seperti di atas");
+  need("SMTP_USER", "kode Lupa kata sandi tidak terkirim (kecuali Resend terpasang)");
+  need("SMTP_PASS", "sama seperti di atas");
   need("PREVIEW_TOKEN", "situs yang ditutup tidak bisa dibuka siapa pun");
 
   /* Length rather than content, so a token cut short by a copy-paste is caught

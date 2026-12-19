@@ -124,7 +124,8 @@ bisa dipakai:
 | `DATABASE_URL` | kalender kosong dan booking tidak tersimpan; tidak ada data contoh |
 | `DIRECT_URL` | migrasi database tidak bisa jalan dari Actions |
 | `CMS_PASSWORD` | tab Website menolak menyimpan |
-| `RESEND_API_KEY`, `ENQUIRY_FROM` | tombol Kirim beralih membuka WhatsApp, dan **Lupa kata sandi** di layar masuk tidak bisa mengirim kode (layar memberi tahu untuk menghubungi developer atau pemilik) |
+| `RESEND_API_KEY`, `ENQUIRY_FROM` | tombol Kirim beralih membuka WhatsApp |
+| `SMTP_USER`, `SMTP_PASS` | **Lupa kata sandi** di layar masuk tidak bisa mengirim kode (kecuali Resend terpasang). Isi dengan alamat lengkap dan kata sandi kotak surat email Hostinger, misalnya `noreply@unmehopamanagement.com`. Bawaannya `smtp.hostinger.com` port 465; `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` hanya untuk penyedia lain. |
 | `MIDTRANS_SERVER_KEY` | tombol bayar bertanya lewat formulir, bukan menagih |
 
 Semuanya opsional dalam arti aplikasinya tetap menyala tanpa itu, dan matinya
@@ -273,8 +274,8 @@ dibuat ulang.
    akun, lalu masukkan kode enam angka yang dikirim ke email itu dan buat
    kata sandi baru. Kodenya berlaku 10 menit dan hangus sesudah 5 kali salah.
    Kata sandi baru mengeluarkan semua sesi lama akun itu. Butuh
-   `RESEND_API_KEY` dan `ENQUIRY_FROM`; tanpa keduanya layar meminta orang
-   itu menghubungi developer atau pemilik.
+   `SMTP_USER` dan `SMTP_PASS` (kotak surat email Hostinger); tanpa itu
+   layar meminta orang itu menghubungi developer atau pemilik.
 
 Developer atau pemilik terakhir yang aktif tidak bisa dinonaktifkan atau
 diturunkan, supaya tidak ada yang mengunci diri dari dashboard.

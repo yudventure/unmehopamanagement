@@ -175,7 +175,7 @@ export function LoginScreen({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onSubmit();
+          if (!showReset) onSubmit();
         }}
         className={`flex min-h-full flex-col ${
           narrow
@@ -195,13 +195,38 @@ export function LoginScreen({
         <div className="flex flex-1 flex-col justify-center py-10">
           <div>
             <h1 className="text-[26px] leading-[1.28] font-bold tracking-[-.02em] text-balance text-ink">
-              {heading}
+              {showReset ? "Buat kata sandi baru" : heading}
             </h1>
             <p className="mt-[14px] text-[13.5px] leading-[1.5] text-pretty text-slate-soft">
-              {intro}
+              {showReset
+                ? "Kami kirim kode enam angka ke email akun Anda. Masukkan kodenya di sini, lalu buat kata sandi baru."
+                : intro}
             </p>
           </div>
 
+          {showReset ? (
+            /* Layar sendiri, bukan kotak di bawah formulir masuk: orang yang
+               lupa kata sandinya tidak perlu melihat kolom kata sandi. */
+            <>
+              <LupaSandi
+                emailAwal={email}
+                onSelesai={(e) => {
+                  setShowReset(false);
+                  setSelesaiReset(true);
+                  onEmail(e);
+                  onPassword("");
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowReset(false)}
+                className="mt-[18px] flex w-full cursor-pointer items-center justify-center gap-[6px] rounded-[9px] border-[1.5px] border-line-input bg-surface py-[11px] text-[13.5px] font-semibold text-slate hover:border-teal hover:text-teal"
+              >
+                <span aria-hidden>←</span> Kembali ke halaman masuk
+              </button>
+            </>
+          ) : (
+          <>
           <div className="mt-[26px] overflow-hidden rounded-[12px] border-[1.5px] border-line-input">
             {extraFields.map((f) => (
               <div key={f.label}>
@@ -271,7 +296,10 @@ export function LoginScreen({
               </label>
               <button
                 type="button"
-                onClick={() => setShowReset((v) => !v)}
+                onClick={() => {
+                  setShowReset(true);
+                  setSelesaiReset(false);
+                }}
                 className="cursor-pointer border-none bg-transparent p-0 text-[12.5px] text-slate-soft hover:text-teal hover:underline"
               >
                 Lupa kata sandi?
@@ -279,17 +307,6 @@ export function LoginScreen({
             </div>
           )}
 
-          {showReset && !plain && (
-            <LupaSandi
-              emailAwal={email}
-              onSelesai={(e) => {
-                setShowReset(false);
-                setSelesaiReset(true);
-                onEmail(e);
-                onPassword("");
-              }}
-            />
-          )}
           {selesaiReset && !showReset && (
             <div role="status" className="mt-[10px] rounded-[10px] bg-teal-tint px-[13px] py-[9px] text-[12.5px] leading-[1.5] font-medium text-teal-deep">
               Kata sandi sudah diganti. Masuk dengan kata sandi baru Anda.
@@ -311,6 +328,8 @@ export function LoginScreen({
               {busy ? "Memproses…" : submitLabel}
             </button>
           </div>
+          </>
+          )}
 
         </div>
       </form>

@@ -33,7 +33,16 @@ import { namaTamu, papanPantau } from "@/lib/sistem-lama-bentuk";
  * utuh di sini, dengan kamar dan namanya sendiri, dan angka di bawah tetap
  * mengatakan apa yang memang dihitungnya.
  */
-export function SistemLamaPanel({ onBuka }: { onBuka: () => void }) {
+/**
+ * Sistem lama di kartu kalender unit: satu baris angka hari ini di dalam
+ * kartu hijau, penjelasannya di "Cara kalender ini bekerja", dan hanya
+ * galatnya yang tetap berdiri sendiri di atas kalender, karena galat harus
+ * terlihat tanpa dibuka.
+ *
+ * `bagian` memilih yang digambar: "galat" (kotak merah bila tidak terbaca),
+ * "baris" (angka hari ini, untuk kartu hijau), atau "penjelasan".
+ */
+export function SistemLamaPanel({ onBuka, bagian }: { onBuka: () => void; bagian: "galat" | "baris" | "penjelasan" }) {
   const { jawaban } = useSistemLama();
   const bookings = useMemo(() => jawaban?.bookings ?? [], [jawaban]);
   const papan = useMemo(() => papanPantau(bookings), [bookings]);
@@ -42,6 +51,7 @@ export function SistemLamaPanel({ onBuka }: { onBuka: () => void }) {
   if (!jawaban || !jawaban.siap) return null;
 
   if (!jawaban.ok) {
+    if (bagian !== "galat") return null;
     return (
       <button
         type="button"
@@ -59,7 +69,24 @@ export function SistemLamaPanel({ onBuka }: { onBuka: () => void }) {
     );
   }
 
-  if (bookings.length === 0) return null;
+  if (bookings.length === 0 || bagian === "galat") return null;
+
+  if (bagian === "penjelasan") {
+    return (
+      <>
+        <li>
+          Kamar dan booking Turtle di kalender ini <strong>dari sistem lama</strong>, termasuk nama kamarnya. Malamnya
+          ikut dihitung di okupansi; yang tidak ikut cuma <strong>pendapatan dan komisi</strong>, karena sistem lama tidak
+          mengirim harga, dan menjumlahkan nol ke dalam pendapatan terlihat persis seperti penjualan yang memang nol.
+        </li>
+        <li>
+          Pil berwarna di tiap hari adalah <strong>jadwal dive centre</strong>: Diving, Snorkeling, SSI Dive Course,
+          Excursion Trip, dan Transport, berikut jumlah pax. Arahkan kursor untuk melihat sesi dan kamarnya. Jadwal itu{" "}
+          <strong>tidak dihitung sebagai malam terjual</strong>, karena trip menyelam tidak memegang kamar.
+        </li>
+      </>
+    );
+  }
 
   const datang = papan.datangHariIni.length;
   const nama = papan.datangHariIni
@@ -68,57 +95,31 @@ export function SistemLamaPanel({ onBuka }: { onBuka: () => void }) {
     .join(", ");
 
   return (
-    <div className="mb-5">
-      <div className="mb-[10px] flex flex-wrap items-center gap-x-4 gap-y-[6px]">
-        <span className="font-mono text-[10.5px] tracking-[.08em] text-slate-mute uppercase">
-          Sistem lama
-        </span>
-        <span className="text-[12.5px] text-slate-soft">
-          <strong className="text-ink">{datang}</strong> datang hari ini
-          {datang > 0 && nama && (
-            <span className="text-slate-mute">
-              {" "}
-              — {nama}
-              {datang > 2 ? ` +${datang - 2}` : ""}
-            </span>
-          )}
-        </span>
-        <span className="text-[12.5px] text-slate-soft">
-          <strong className="text-ink">{papan.pulangHariIni.length}</strong>{" "}
-          pulang
-        </span>
-        <span className="text-[12.5px] text-slate-soft">
-          <strong className="text-ink">{papan.sedangMenginap.length}</strong>{" "}
-          sedang menginap
-        </span>
-        <button
-          type="button"
-          onClick={onBuka}
-          className="ml-auto shrink-0 text-[12px] font-medium text-teal hover:underline"
-        >
-          Buka layar Sistem lama →
-        </button>
-      </div>
-
-      <div className="mb-1 flex items-start gap-[10px] rounded-[14px] border border-line-soft bg-surface-soft px-4 py-[11px]">
-        <span className="mt-[5px] h-[7px] w-[7px] shrink-0 rounded-full bg-slate-mute" />
-        <div className="text-[12.5px] leading-[1.55] text-slate-soft">
-          Kamar dan booking Turtle di kalender ini{" "}
-          <strong>dari sistem lama</strong>, termasuk nama kamarnya. Malamnya
-          ikut dihitung di okupansi; yang tidak ikut cuma{" "}
-          <strong>pendapatan dan komisi</strong>, karena{" "}
-          <code className="font-mono text-[11.5px]">adminList</code> tidak
-          mengirim harga — dan menjumlahkan nol ke dalam pendapatan terlihat
-          persis seperti penjualan yang memang nol.
-          <br />
-          <br />
-          Pil berwarna di tiap hari adalah <strong>jadwal dive centre</strong>:
-          Diving, Snorkeling, SSI Dive Course, Excursion Trip, dan Transport,
-          berikut jumlah pax. Arahkan kursor untuk melihat sesi dan kamarnya.
-          Jadwal itu <strong>tidak dihitung sebagai malam terjual</strong> —
-          trip menyelam tidak memegang kamar.
-        </div>
-      </div>
+    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-[6px] border-t border-white/15 pt-3 text-[12.5px] text-white/85">
+      <span className="text-[10.5px] font-bold tracking-[0.14em] text-white/70 uppercase">Sistem lama</span>
+      <span>
+        <strong className="text-white">{datang}</strong> datang hari ini
+        {datang > 0 && nama && (
+          <span className="text-white/70">
+            {" "}
+            · {nama}
+            {datang > 2 ? ` +${datang - 2}` : ""}
+          </span>
+        )}
+      </span>
+      <span>
+        <strong className="text-white">{papan.pulangHariIni.length}</strong> pulang
+      </span>
+      <span>
+        <strong className="text-white">{papan.sedangMenginap.length}</strong> sedang menginap
+      </span>
+      <button
+        type="button"
+        onClick={onBuka}
+        className="ml-auto shrink-0 cursor-pointer rounded-full border-none bg-white/15 px-3 py-[5px] text-[12px] font-bold text-white hover:bg-white/25"
+      >
+        Buka Sistem lama →
+      </button>
     </div>
   );
 }

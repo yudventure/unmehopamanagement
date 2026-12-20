@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 export interface KalenderHeroProps {
   /** "Turtle Homestay", "Eddo Homestay", atau "Semua unit". */
@@ -14,6 +14,10 @@ export interface KalenderHeroProps {
   bulanLabel: string;
   /** Unit tanpa kamar, misalnya dive center: hanya jadwal. */
   hanyaJadwal?: boolean;
+  /** Baris tambahan di dasar kartu, misalnya angka sistem lama hari ini. */
+  bawah?: ReactNode;
+  /** Butir `<li>` tambahan untuk "Cara kalender ini bekerja": asal data dan sistem lama. */
+  penjelasan?: ReactNode;
 }
 
 /**
@@ -24,7 +28,7 @@ export interface KalenderHeroProps {
  * Penjelasannya hanya memuat yang benar di sistem ini.
  */
 export function KalenderHero({
-  nama, lokasi, jumlahKamar, malamIni, kedatangan7, okupansiBulan, bulanLabel, hanyaJadwal = false,
+  nama, lokasi, jumlahKamar, malamIni, kedatangan7, okupansiBulan, bulanLabel, hanyaJadwal = false, bawah, penjelasan,
 }: KalenderHeroProps) {
   const [buka, setBuka] = useState(false);
   return (
@@ -40,24 +44,25 @@ export function KalenderHero({
             {[lokasi, hanyaJadwal ? "Jadwal selam" : `${jumlahKamar} kamar`].filter(Boolean).join(" · ")}
           </p>
           {!hanyaJadwal && (
-            <div className="mt-5 grid grid-cols-3 gap-3">
-              <div className="rounded-2xl bg-white/10 px-4 py-3">
-                <p className="text-[10.5px] font-bold tracking-[0.14em] text-white/80 uppercase">Malam ini</p>
+            <div className="mt-5 grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="min-w-0 rounded-2xl bg-white/10 px-3 py-3 sm:px-4">
+                <p className="truncate text-[10px] font-bold tracking-[0.08em] text-white/80 uppercase sm:text-[10.5px] sm:tracking-[0.14em]">Malam ini</p>
                 <p className="mt-1 text-[1.6rem] leading-none font-bold tabular-nums">{malamIni ? `${malamIni.terisi}/${malamIni.dari}` : "—"}</p>
                 <p className="mt-1 text-[12px] text-white/80">kamar terisi</p>
               </div>
-              <div className="rounded-2xl bg-white/10 px-4 py-3">
-                <p className="text-[10.5px] font-bold tracking-[0.14em] text-white/80 uppercase">7 hari</p>
+              <div className="min-w-0 rounded-2xl bg-white/10 px-3 py-3 sm:px-4">
+                <p className="truncate text-[10px] font-bold tracking-[0.08em] text-white/80 uppercase sm:text-[10.5px] sm:tracking-[0.14em]">7 hari</p>
                 <p className="mt-1 text-[1.6rem] leading-none font-bold tabular-nums">{kedatangan7}</p>
                 <p className="mt-1 text-[12px] text-white/80">kedatangan</p>
               </div>
-              <div className="rounded-2xl bg-white/10 px-4 py-3">
-                <p className="text-[10.5px] font-bold tracking-[0.14em] text-white/80 uppercase">{bulanLabel}</p>
+              <div className="min-w-0 rounded-2xl bg-white/10 px-3 py-3 sm:px-4">
+                <p className="truncate text-[10px] font-bold tracking-[0.08em] text-white/80 uppercase sm:text-[10.5px] sm:tracking-[0.14em]">{bulanLabel}</p>
                 <p className="mt-1 text-[1.6rem] leading-none font-bold tabular-nums">{okupansiBulan === null ? "—" : `${okupansiBulan}%`}</p>
                 <p className="mt-1 text-[12px] text-white/80">terisi</p>
               </div>
             </div>
           )}
+          {bawah}
         </div>
       </section>
 
@@ -70,9 +75,10 @@ export function KalenderHero({
         {buka && (
           <ul className="mt-3 grid gap-2 text-[0.875rem] leading-[1.55] text-panel-utama/85 md:grid-cols-2">
             <li>Pesanan dari situs yang tersambung lewat iCal masuk sendiri, dibaca ulang tiap 15 menit. Harga dan jumlah tamunya tidak ikut terbaca.</li>
-            <li>Catat pesanan sendiri dengan Tambah pesanan, atau banyak sekaligus dengan Tambah banyak. Pesan WhatsApp dan screenshot bisa dibaca, lalu diperiksa dulu sebelum disimpan.</li>
+            <li>Catat pesanan sendiri dengan Tambah pesanan, atau banyak sekaligus dengan Tambah banyak. Pesan Stay Raja Ampat yang ditempel langsung tercatat di kamar yang kosong; pesan lain dan screenshot diperiksa dulu sebelum disimpan.</li>
             <li>Kamar yang terjual dua kali pada malam yang sama ditandai merah dan muncul sebagai bentrok. Pesanan yang bentrok tidak ditolak otomatis, jadi orangnya yang menyelesaikannya.</li>
             <li>Tandai tamu Sudah datang dan Sudah pulang dari panel samping, supaya kalender tahu kamar mana yang benar-benar terisi.</li>
+            {penjelasan}
           </ul>
         )}
       </div>

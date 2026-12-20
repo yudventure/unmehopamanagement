@@ -1490,6 +1490,9 @@ export function BookingManager({
         .map((b) => ({ booking: b, kamar: roomById.get(b.roomId)?.name ?? "" })),
     [scopedBookings, unitAktifIds, roomById],
   );
+  /* Sistem lamanya milik Turtle. Waktu filternya disetel ke Eddo,
+     menampilkannya di sana menjawab pertanyaan yang tidak ditanyakan. */
+  const tampilLama = (isOwner || allowedProps.includes("turtle")) && (filterProp === "all" || filterProp === "turtle");
   const heroData = useMemo(() => {
     const aktifB = daftarPanel.map((d) => d.booking).filter((b) => b.status !== "Cancelled" && b.status !== "Tidak datang");
     const kamarAktif = scopedRooms.filter((r) => r.active && (filterProp === "all" || r.prop === filterProp));
@@ -2040,6 +2043,21 @@ export function BookingManager({
                     okupansiBulan={heroData.kamar ? stats.occPct : null}
                     bulanLabel={MONTHS[month.getMonth()]}
                     hanyaJadwal={filterProp === "divecenter"}
+                    bawah={
+                      tampilLama ? <SistemLamaPanel bagian="baris" onBuka={() => setScreen("lama")} /> : undefined
+                    }
+                    penjelasan={
+                      <>
+                        {sumber.keadaan === "lokal" && (
+                          <li>
+                            <strong>Tersimpan di server.</strong> Kamar, booking yang Anda catat, dan sambungan kalender
+                            disimpan di berkas server, belum di database. Booking dari sistem lama dan dari situs
+                            pemesanan terbaca dari sumbernya masing-masing.
+                          </li>
+                        )}
+                        {tampilLama && <SistemLamaPanel bagian="penjelasan" onBuka={() => setScreen("lama")} />}
+                      </>
+                    }
                   />
                 )}
 
@@ -2053,7 +2071,11 @@ export function BookingManager({
                     </div>
                   )}
 
-                {screen !== "lama" && screen !== "statistik" && screen !== "pengaturan" && screen !== "keuangan" && screen !== "sdm" && screen !== "gudang" && (
+                {/* Di Kalender, keadaan biasa ("tersimpan di server") ada di
+                    "Cara kalender ini bekerja". Keadaan lain tetap berdiri
+                    sendiri, karena itulah yang harus terlihat tanpa dibuka. */}
+                {screen !== "lama" && screen !== "statistik" && screen !== "pengaturan" && screen !== "keuangan" && screen !== "sdm" && screen !== "gudang" &&
+                  !(screen === "kalender" && sumber.keadaan === "lokal") && (
                   <DataSourceNote sumber={sumber} lamaTersambung={lamaAktif} />
                 )}
 
@@ -2062,15 +2084,9 @@ export function BookingManager({
                     layar bernama Kalender tidak terbantu oleh kalender lain di
                     tempat lain. Kenapa tidak dilebur ke kisi di bawahnya ada
                     di `sistem-lama-panel.tsx`. */}
-                {screen === "kalender" &&
-                  (isOwner || allowedProps.includes("turtle")) &&
-                  /* Sistem lamanya milik Turtle. Waktu filternya disetel ke
-                     Eddo, menampilkan kalender Turtle di sana bukan sekadar
-                     tidak relevan — ia menjawab pertanyaan yang tidak
-                     ditanyakan, dengan kamar yang bukan kamar Eddo. */
-                  (filterProp === "all" || filterProp === "turtle") && (
-                    <SistemLamaPanel onBuka={() => setScreen("lama")} />
-                  )}
+                {screen === "kalender" && tampilLama && (
+                  <SistemLamaPanel bagian="galat" onBuka={() => setScreen("lama")} />
+                )}
 
                 {screen === "ringkasan" && (
                   <RingkasanScreen

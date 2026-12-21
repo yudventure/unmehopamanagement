@@ -1,0 +1,33 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/eddo/layout,_N_T_/eddo/page,_N_T_/eddo"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/eddo/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 64,
+    "slots": {
+      "children": {
+        "hints": 96,
+        "slots": {
+          "children": {
+            "hints": 160,
+            "slots": null
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/36a87fd93cb771f836f44d47feffb53a4fd447aedbf599cb79ee9c510beb70d1/$/eddo",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/eddo/page"
+    },
+    "isFallback": false
+  }
+}

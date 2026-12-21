@@ -43,6 +43,7 @@ import { RangkaPanel, type Kabar, type NavGroup, type NavItem } from "@/componen
 import { FilterKalender } from "@/components/filter-kalender";
 import { KalenderHero } from "@/components/kalender-hero";
 import { PanelPesanan, type HasilStayRA } from "@/components/panel-pesanan";
+import type { TandaTamu } from "@/lib/tanda";
 import { adaKodeStayRA, aturKamar, bacaPesanStayRA, catatanStayRA, teksStayRA } from "@/lib/pesan-stayra";
 import { PesananMassalModal, type BarisSiap } from "@/components/pesanan-massal-modal";
 import { bacaPesan, type BarisPesan } from "@/lib/baca-pesan";
@@ -1199,6 +1200,106 @@ export function BookingManager({
     [userName, lokal, muatBuku],
   );
 
+  /* Tanda tamu: sudah check-in, extend, sudah check-out. Untuk semua
+     booking, termasuk Booking.com dan iCal yang tidak bisa diubah di sini. */
+  const [tanda, setTanda] = useState<Record<string, TandaTamu>>({});
+  const muatTanda = useCallback(async () => {
+    const o = await fetch("/api/tanda-tamu", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null) as { tanda?: Record<string, TandaTamu> } | null;
+    if (o?.tanda) setTanda(o.tanda);
+  }, []);
+  useEffect(() => {
+    if (!lokal) return;
+    void muatTanda();
+    const t = setInterval(() => void muatTanda(), 60_000);
+    return () => clearInterval(t);
+  }, [lokal, muatTanda]);
+
+  const simpanTanda = useCallback(async (isi: Record<string, unknown>): Promise<string | null> => {
+    try {
+      const r = await fetch("/api/tanda-tamu", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(isi) });
+      const o = (await r.json().catch(() => ({}))) as { galat?: string; tanda?: TandaTamu | null };
+      if (!r.ok) return o.galat ?? `Server menjawab ${r.status}.`;
+      setTanda((m) => {
+        const baru = { ...m };
+        if (o.tanda) baru[isi.bookingId as string] = o.tanda;
+        else delete baru[isi.bookingId as string];
+        return baru;
+      });
+      return null;
+    } catch {
+      return "Tidak bisa menghubungi server.";
+    }
+  }, []);
+
+  const tandaiTamu = useCallback(
+    async (b: Booking, jenis: "masuk" | "keluar", nilai: boolean): Promise<string | null> => {
+      const g = await simpanTanda({ bookingId: b.id, roomId: b.roomId, jenis, nilai });
+      if (g) return g;
+      /* Pesanan yang dicatat di sini ikut berganti status, supaya Ringkasan dan laporan sama. */
+      if (b.src === "manual" && b.channel !== "Sistem lama") {
+        const status: BookingStatus = nilai ? (jenis === "masuk" ? "Checked-in" : "Checked-out") : jenis === "keluar" ? "Checked-in" : "Confirmed";
+        patchBooking(b.id, { status }, nilai ? (jenis === "masuk" ? "Tamu sudah check-in." : "Tamu sudah check-out.") : "Tanda dibatalkan.");
+      } else flash(nilai ? (jenis === "masuk" ? "Tamu sudah check-in." : "Tamu sudah check-out.") : "Tanda dibatalkan.");
+      return null;
+    },
+    [simpanTanda, patchBooking, flash],
+  );
+
+  /**
+   * Extend: tamu menginap lebih lama di kamar yang sama. Pesanan yang dicatat
+   * di sini diperpanjang tanggal pulangnya. Booking dari situs luar tidak bisa
+   * diubah, jadi malam tambahannya dicatat sebagai pesanan sendiri di kamar
+   * yang sama, tanpa harga sampai diisi. Kalau kamarnya sudah dipesan orang
+   * lain di malam-malam itu, ditahan dulu sampai ditekan Tetap extend.
+   */
+  const extendTamu = useCallback(
+    async (b: Booking, sampai: string, paksa: boolean): Promise<{ galat?: string; bentrok?: string[] } | null> => {
+      const t = tanda[b.id];
+      const dari = t?.extend?.dari ?? b.checkOut;
+      if (sampai <= dari) return { galat: "Tanggal pulang baru harus sesudah tanggal pulang semula." };
+      if (b.roomId.startsWith(PREFIKS_KAMAR) || !roomById.has(b.roomId))
+        return { galat: "Kamar ini dari sistem lama. Catat extend-nya di sistem lama." };
+      const lanjutan = t?.extend?.bookingId ? scopedBookings.find((x) => x.id === t.extend!.bookingId) : undefined;
+      const abaikan = new Set([b.id, ...(lanjutan ? [lanjutan.id] : [])]);
+      const bentrok = scopedBookings.filter(
+        (x) => !abaikan.has(x.id) && x.roomId === b.roomId && x.status !== "Cancelled" && x.status !== "Tidak datang" && x.checkIn < sampai && x.checkOut > dari,
+      );
+      if (bentrok.length && !paksa) return { bentrok: bentrok.map((x) => `${x.guest} (${fmtShort(x.checkIn)} – ${fmtShort(x.checkOut)})`) };
+
+      const catatan = `Extend dari ${fmtShort(dari)} ke ${fmtShort(sampai)}.`;
+      let extendId: string | undefined;
+      if (b.src === "manual" && b.channel !== "Sistem lama") {
+        setBookings((prev) => prev.map((x) => (x.id === b.id ? { ...x, checkOut: sampai, notes: `${x.notes} ${catatan}`.trim() } : x)));
+        const g = lokal ? await kirim("/api/pesanan", "PATCH", { id: b.id, checkOut: sampai, notes: `${b.notes} ${catatan}`.trim().slice(0, 400) }) : null;
+        if (g) { void muatBuku(); return { galat: g }; }
+      } else if (lanjutan) {
+        extendId = lanjutan.id;
+        setBookings((prev) => prev.map((x) => (x.id === lanjutan.id ? { ...x, checkOut: sampai } : x)));
+        const g = lokal ? await kirim("/api/pesanan", "PATCH", { id: lanjutan.id, checkOut: sampai }) : null;
+        if (g) { void muatBuku(); return { galat: g }; }
+      } else {
+        extendId = `BK${Date.now().toString(36)}x`;
+        const baru: Booking = {
+          id: extendId, code: `EXT-${b.code}`.slice(0, 20), roomId: b.roomId, guest: b.guest, phone: b.phone || "-", pax: b.pax,
+          channel: "WhatsApp", checkIn: dari, checkOut: sampai, total: 0, tanpaHarga: true, status: "Checked-in",
+          notes: `Extend dari ${b.sumberNama ?? CHANNEL_LABELS[b.channel]} ${b.code}. ${catatan}`, src: "manual", createdAt: today,
+          updatedAt: new Date().toISOString(), updatedBy: userName,
+        };
+        setBookings((prev) => prev.concat(baru));
+        const g = lokal ? await kirim("/api/pesanan", "POST", baru) : null;
+        if (g) { void muatBuku(); return { galat: g }; }
+      }
+      const g = await simpanTanda({ bookingId: b.id, roomId: b.roomId, jenis: "extend", sampai, dari, ...(extendId ? { extendId } : {}) });
+      if (g) return { galat: g };
+      if (lokal) void muatBuku();
+      flash(`${b.guest} extend sampai ${fmtShort(sampai)}.`);
+      return null;
+    },
+    [tanda, roomById, scopedBookings, lokal, muatBuku, today, userName, simpanTanda, flash],
+  );
+
   const simpanBanyak = useCallback(
     (baris: BarisSiap[]): string | null => {
       const dibuat: Booking[] = [];
@@ -2331,9 +2432,9 @@ export function BookingManager({
                         sumberPesan={SUMBER_PESAN}
                         today={today}
                         daftar={daftarPanel}
-                        onTandai={(id, status) =>
-                          patchBooking(id, { status }, status === "Checked-in" ? "Tamu ditandai sudah datang." : "Tamu ditandai sudah pulang.")
-                        }
+                        tanda={tanda}
+                        onTandai={tandaiTamu}
+                        onExtend={extendTamu}
                         onBuka={setSelectedId}
                       />
                     )

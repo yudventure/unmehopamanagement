@@ -7,7 +7,8 @@ import { Pill } from "@/components/ui/pill";
 import { CH, CHANNEL_LABELS } from "@/lib/data";
 import { fmtShort } from "@/lib/format";
 import type { BentrokStayRA } from "@/lib/pesan-stayra";
-import type { Booking, BookingStatus } from "@/lib/types";
+import type { TandaTamu } from "@/lib/tanda";
+import type { Booking } from "@/lib/types";
 
 /** Hasil mencatat pesan Stay Raja Ampat, seperti kalender listing DAMPIER. */
 export type HasilStayRA =
@@ -39,7 +40,12 @@ export interface PanelPesananProps {
   today: string;
   /** Booking yang boleh dilihat, beserta nama kamarnya. */
   daftar: { booking: Booking; kamar: string }[];
-  onTandai: (id: string, status: Extract<BookingStatus, "Checked-in" | "Checked-out">) => void;
+  /** Tanda check-in, check-out, dan extend per booking. */
+  tanda: Record<string, TandaTamu>;
+  /** Menandai atau membatalkan tanda. Kembali berisi galat atau null. */
+  onTandai: (b: Booking, jenis: "masuk" | "keluar", nilai: boolean) => Promise<string | null>;
+  /** Extend sampai tanggal itu. `bentrok` berisi tamu lain di kamar itu bila belum dipaksa. */
+  onExtend: (b: Booking, sampai: string, paksa: boolean) => Promise<{ galat?: string; bentrok?: string[] } | null>;
   onBuka: (id: string) => void;
 }
 
@@ -65,52 +71,153 @@ function rentang(k: Rentang, today: string): [string, string] {
 }
 
 const aktif = (b: Booking) => b.status !== "Cancelled" && b.status !== "Tidak datang";
-/** Hanya pesanan yang dicatat di sini yang bisa ditandai. Booking dari situs luar dan sistem lama berasal dari sumbernya. */
-const bisaDitandai = (b: Booking) => b.src === "manual" && b.channel !== "Sistem lama";
+const jam = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+
+/** Keadaan tamu dari tanda di server dan, untuk pesanan yang dicatat di sini, dari statusnya. */
+export function keadaanTamu(b: Booking, t: TandaTamu | undefined) {
+  return {
+    masuk: !!t?.masuk || b.status === "Checked-in" || b.status === "Checked-out",
+    keluar: !!t?.keluar || b.status === "Checked-out",
+    extend: t?.extend,
+    /* Malam tambahan untuk booking dari situs luar, dicatat sebagai pesanan sendiri. */
+    lanjutan: b.src === "manual" && b.code.startsWith("EXT-"),
+  };
+}
+
+const TOMBOL = "cursor-pointer rounded-full border-none px-3 py-[6px] text-[12.5px] font-bold disabled:cursor-wait disabled:opacity-60";
 
 function Baris({
-  b, kamar, tipe, bolehCatat, onTandai, onBuka,
+  b, kamar, tipe, bolehCatat, tanda, onTandai, onExtend, onBuka,
 }: {
   b: Booking;
   kamar: string;
-  tipe: "masuk" | "keluar";
+  tipe: "masuk" | "keluar" | "inap";
   bolehCatat: boolean;
+  tanda: TandaTamu | undefined;
   onTandai: PanelPesananProps["onTandai"];
+  onExtend: PanelPesananProps["onExtend"];
   onBuka: (id: string) => void;
 }) {
   const c = CH[b.channel];
-  const sudah = tipe === "masuk" ? b.status === "Checked-in" || b.status === "Checked-out" : b.status === "Checked-out";
+  const k = keadaanTamu(b, tanda);
+  const [sibuk, setSibuk] = useState(false);
+  const [galat, setGalat] = useState("");
+  const [formExtend, setFormExtend] = useState(false);
+  const pulangAwal = k.extend?.dari ?? b.checkOut;
+  const [sampai, setSampai] = useState(k.extend?.sampai ?? tambahHari(b.checkOut, 1));
+  const [bentrok, setBentrok] = useState<string[] | null>(null);
+
+  const tandai = async (jenis: "masuk" | "keluar", nilai: boolean) => {
+    setSibuk(true); setGalat("");
+    setGalat((await onTandai(b, jenis, nilai)) ?? "");
+    setSibuk(false);
+  };
+  const simpanExtend = async (paksa: boolean) => {
+    setSibuk(true); setGalat("");
+    const h = await onExtend(b, sampai, paksa);
+    setSibuk(false);
+    if (!h) { setFormExtend(false); setBentrok(null); return; }
+    if (h.bentrok) setBentrok(h.bentrok);
+    if (h.galat) setGalat(h.galat);
+  };
+
+  const cap = (teks: string, oleh?: string, pada?: string, onBatal?: () => void) => (
+    <span className="inline-flex flex-wrap items-center gap-x-2 text-[12px] font-semibold text-panel-aksen">
+      <span>✓ {teks}{pada ? ` ${jam(pada)}` : ""}{oleh ? ` · ${oleh}` : ""}</span>
+      {bolehCatat && onBatal && (
+        <button type="button" disabled={sibuk} onClick={onBatal} className="cursor-pointer border-none bg-transparent p-0 text-[11.5px] font-normal text-panel-utama/60 underline">
+          batal
+        </button>
+      )}
+    </span>
+  );
+
+  const bolehKeluar = tipe !== "masuk";
   return (
-    <div className="rounded-2xl bg-panel-latar px-3 py-[10px]">
+    <div className="rounded-2xl bg-panel-latar px-3 py-[10px]" data-tamu={b.id}>
       <button type="button" onClick={() => onBuka(b.id)} className="flex w-full cursor-pointer flex-col gap-[2px] border-none bg-transparent p-0 text-left">
         <span className="flex items-center gap-2">
           <span className="h-2 w-2 shrink-0 rounded-[3px]" style={{ background: c.dot }} />
           <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-panel-utama">{b.guest}</span>
-          <Pill colors={{ bg: c.bg, fg: c.fg }}>{b.sumberNama ?? CHANNEL_LABELS[b.channel]}</Pill>
+          <Pill colors={{ bg: c.bg, fg: c.fg }}>{k.lanjutan ? "Extend" : (b.sumberNama ?? CHANNEL_LABELS[b.channel])}</Pill>
         </span>
         <span className="pl-4 text-[12px] text-panel-utama/70">
-          {kamar} · {fmtShort(b.checkIn)} – {fmtShort(b.checkOut)}
+          {kamar} · {fmtShort(b.checkIn)} – {fmtShort(pulangAwal)}
+          {k.extend && <b className="text-panel-utama"> → {fmtShort(k.extend.sampai)}</b>}
           {b.pax ? ` · ${b.pax} tamu` : ""}
         </span>
         <span className="pl-4">
           <LencanaJemput id={b.id} lengkap />
         </span>
       </button>
-      {bolehCatat && bisaDitandai(b) && (
-        <div className="mt-2 pl-4">
-          {sudah ? (
-            <span className="text-[12px] font-semibold text-panel-aksen">{tipe === "masuk" ? "Sudah datang" : "Sudah pulang"}</span>
+
+      <div className="mt-2 flex flex-col gap-[6px] pl-4">
+        {/* Check-in */}
+        {tipe === "keluar" ? null : k.masuk
+          ? cap(k.lanjutan ? "Lanjutan extend, sudah di kamar" : "Sudah check-in", tanda?.masuk?.oleh, tanda?.masuk?.pada,
+              k.lanjutan || k.keluar ? undefined : () => void tandai("masuk", false))
+          : bolehCatat && (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={sibuk} onClick={() => void tandai("masuk", true)} className={`${TOMBOL} bg-panel-utama text-white hover:bg-panel-utama-2`}>
+                  Sudah check-in
+                </button>
+              </div>
+            )}
+
+        {/* Extend dan check-out */}
+        {bolehKeluar && (k.masuk || tipe === "keluar") && (
+          k.keluar ? (
+            cap("Sudah check-out", tanda?.keluar?.oleh, tanda?.keluar?.pada, () => void tandai("keluar", false))
           ) : (
-            <button
-              type="button"
-              onClick={() => onTandai(b.id, tipe === "masuk" ? "Checked-in" : "Checked-out")}
-              className="cursor-pointer rounded-full border-none bg-panel-utama px-4 py-[6px] text-[12.5px] font-bold text-white hover:bg-panel-utama-2"
-            >
-              {tipe === "masuk" ? "Sudah datang" : "Sudah pulang"}
-            </button>
-          )}
-        </div>
-      )}
+            <>
+              {k.extend && !formExtend && (
+                <span className="inline-flex flex-wrap items-center gap-x-2 text-[12px] font-semibold text-[#8A5A00]">
+                  <span>↻ Extend sampai {fmtShort(k.extend.sampai)}{k.extend.oleh ? ` · ${k.extend.oleh}` : ""}</span>
+                  {bolehCatat && (
+                    <button type="button" onClick={() => setFormExtend(true)} className="cursor-pointer border-none bg-transparent p-0 text-[11.5px] font-normal text-panel-utama/60 underline">ubah</button>
+                  )}
+                </span>
+              )}
+              {bolehCatat && !formExtend && (
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={sibuk} onClick={() => void tandai("keluar", true)} className={`${TOMBOL} bg-panel-utama text-white hover:bg-panel-utama-2`}>
+                    Sudah check-out
+                  </button>
+                  {!k.extend && (
+                    <button type="button" disabled={sibuk} onClick={() => setFormExtend(true)} className={`${TOMBOL} border border-[#C98A1B] bg-white text-[#8A5A00] hover:bg-[#FFF4E0]`}
+                      style={{ border: "1px solid #C98A1B" }}>
+                      Extend
+                    </button>
+                  )}
+                </div>
+              )}
+              {formExtend && (
+                <div className="flex flex-col gap-2 rounded-xl bg-[#FFF4E0] p-2 text-[12.5px] text-[#4A2E00]">
+                  <label className="flex flex-wrap items-center gap-2">
+                    Pulang baru
+                    <input type="date" value={sampai} min={tambahHari(pulangAwal, 1)} onChange={(e) => { setSampai(e.target.value); setBentrok(null); }}
+                      className="rounded-lg border border-panel-garis bg-white px-2 py-1 text-[12.5px] text-panel-utama" />
+                  </label>
+                  {bentrok && (
+                    <p role="alert" className="m-0 font-semibold text-[#A63A22]">
+                      Kamar ini sudah dipesan di malam itu: {bentrok.join(", ")}. Pindahkan salah satunya, atau tekan Tetap extend.
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={sibuk || !sampai} onClick={() => void simpanExtend(!!bentrok)} className={`${TOMBOL} bg-[#8A5A00] text-white`}>
+                      {bentrok ? "Tetap extend" : "Simpan extend"}
+                    </button>
+                    <button type="button" onClick={() => { setFormExtend(false); setBentrok(null); }} className={`${TOMBOL} bg-white text-panel-utama`}>
+                      Batal
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )
+        )}
+        {galat && <p role="alert" className="m-0 text-[12px] font-semibold text-panel-merah">{galat}</p>}
+      </div>
     </div>
   );
 }
@@ -141,6 +248,12 @@ export function PanelPesanan(p: PanelPesananProps) {
   const keluar = p.daftar
     .filter(({ booking: b }) => aktif(b) && b.checkOut >= dari && b.checkOut <= sampai)
     .sort((a, b) => a.booking.checkOut.localeCompare(b.booking.checkOut));
+
+  const inap = p.daftar
+    .filter(({ booking: b }) => aktif(b) && b.checkIn < p.today && b.checkOut > p.today)
+    .sort((a, b) => a.kamar.localeCompare(b.kamar, "id", { numeric: true }));
+  const hitung = (d: typeof masuk, f: (k: ReturnType<typeof keadaanTamu>) => unknown) =>
+    d.filter(({ booking: b }) => f(keadaanTamu(b, p.tanda[b.id]))).length;
 
   const sra = p.adaKodeStayRA(teks);
 
@@ -345,6 +458,33 @@ export function PanelPesanan(p: PanelPesananProps) {
           ))}
         </div>
 
+        <div className="mt-3 flex flex-wrap gap-[6px] text-[12px]" data-ringkas-tanda>
+          <span className="rounded-full bg-panel-lembut px-[10px] py-[3px] font-semibold text-panel-utama">
+            Sudah check-in {hitung(masuk, (k) => k.masuk)}/{masuk.length}
+          </span>
+          <span className="rounded-full bg-[#FFF4E0] px-[10px] py-[3px] font-semibold text-[#8A5A00]">
+            Extend {hitung([...keluar, ...inap.filter((x) => !keluar.includes(x))], (k) => k.extend)}
+          </span>
+          <span className="rounded-full bg-panel-lembut px-[10px] py-[3px] font-semibold text-panel-utama">
+            Sudah check-out {hitung(keluar, (k) => k.keluar)}/{keluar.length}
+          </span>
+        </div>
+
+        {tab === "hari" && inap.length > 0 && (
+          <div className="mt-4">
+            <p className="mb-2 flex items-center gap-2 text-[0.9375rem] font-bold text-panel-utama">
+              Sedang menginap
+              <span className="rounded-full bg-panel-lembut px-2 py-[1px] text-[0.75rem]">{inap.length}</span>
+            </p>
+            <p className="mb-2 text-[0.75rem] leading-[1.45] text-panel-utama/65">Tamu yang mau tinggal lebih lama: tekan Extend dan pilih tanggal pulang barunya.</p>
+            <div className="flex flex-col gap-2">
+              {inap.map(({ booking, kamar }) => (
+                <Baris key={booking.id} b={booking} kamar={kamar} tipe="inap" bolehCatat={p.bolehCatat} tanda={p.tanda[booking.id]} onTandai={p.onTandai} onExtend={p.onExtend} onBuka={p.onBuka} />
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="mt-4">
           <p className="mb-2 flex items-center gap-2 text-[0.9375rem] font-bold text-panel-utama">
             Check-in, tamu datang
@@ -355,7 +495,7 @@ export function PanelPesanan(p: PanelPesananProps) {
               <p className="text-[0.8125rem] text-panel-utama/70">Tidak ada tamu datang di rentang ini.</p>
             ) : (
               masuk.map(({ booking, kamar }) => (
-                <Baris key={booking.id} b={booking} kamar={kamar} tipe="masuk" bolehCatat={p.bolehCatat} onTandai={p.onTandai} onBuka={p.onBuka} />
+                <Baris key={booking.id} b={booking} kamar={kamar} tipe="masuk" bolehCatat={p.bolehCatat} tanda={p.tanda[booking.id]} onTandai={p.onTandai} onExtend={p.onExtend} onBuka={p.onBuka} />
               ))
             )}
           </div>
@@ -371,7 +511,7 @@ export function PanelPesanan(p: PanelPesananProps) {
               <p className="text-[0.8125rem] text-panel-utama/70">Tidak ada tamu pulang di rentang ini.</p>
             ) : (
               keluar.map(({ booking, kamar }) => (
-                <Baris key={booking.id} b={booking} kamar={kamar} tipe="keluar" bolehCatat={p.bolehCatat} onTandai={p.onTandai} onBuka={p.onBuka} />
+                <Baris key={booking.id} b={booking} kamar={kamar} tipe="keluar" bolehCatat={p.bolehCatat} tanda={p.tanda[booking.id]} onTandai={p.onTandai} onExtend={p.onExtend} onBuka={p.onBuka} />
               ))
             )}
           </div>

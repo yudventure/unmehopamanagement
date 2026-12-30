@@ -1,0 +1,43 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/turtle/layout,_N_T_/turtle/dive/layout,_N_T_/turtle/dive/[pack]/layout,_N_T_/turtle/dive/[pack]/page,_N_T_/turtle/dive/fun2"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/turtle/dive/$d$pack/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 64,
+    "slots": {
+      "children": {
+        "hints": 96,
+        "slots": {
+          "children": {
+            "hints": 96,
+            "slots": {
+              "children": {
+                "hints": 96,
+                "slots": {
+                  "children": {
+                    "hints": 160,
+                    "slots": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/482a50ded98e90ec9c98ab591d64127f1826c20b83bb36d2611ad335bff31371/$/turtle/dive/fun2",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/turtle/dive/[pack]/page"
+    },
+    "isFallback": false
+  }
+}

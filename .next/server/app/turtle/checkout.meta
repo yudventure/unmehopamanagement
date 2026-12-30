@@ -1,0 +1,38 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/turtle/layout,_N_T_/turtle/checkout/layout,_N_T_/turtle/checkout/page,_N_T_/turtle/checkout"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/turtle/checkout/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 64,
+    "slots": {
+      "children": {
+        "hints": 96,
+        "slots": {
+          "children": {
+            "hints": 96,
+            "slots": {
+              "children": {
+                "hints": 160,
+                "slots": null
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/61520b94db51dc1dc7219863d033d9380d03695f271261b2d06539c48eaa49ec/$/turtle/checkout",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/turtle/checkout/page"
+    },
+    "isFallback": false
+  }
+}

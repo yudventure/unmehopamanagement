@@ -43,14 +43,26 @@ export function mailConfigured() {
   return resendSiap() || smtpSiap();
 }
 
+/** Server SMTP di mesin ini sendiri (uji lokal), yang biasanya tanpa TLS. */
+const diMesinIni = (host: string) => /^(localhost|127(\.\d{1,3}){3}|::1|\[::1\])$/i.test(host);
+
 async function kirimSmtp(m: { to: string; subject: string; html: string; text: string; replyTo?: string }): Promise<string | null> {
   const { createTransport } = await import("nodemailer");
   const port = Number(process.env.SMTP_PORT) || 465;
   const user = process.env.SMTP_USER!.trim();
+  const host = process.env.SMTP_HOST?.trim() || "smtp.hostinger.com";
+  const secure = port === 465;
+  /* Host, port, dan akun ditulis satu per satu, bukan URL koneksi atau nama
+     layanan (`service`), supaya tidak ada yang bisa memilih transport lain
+     atau menimpa pilihan TLS. Port selain 465 (STARTTLS, mis. 587) wajib
+     naik ke TLS sebelum login: tanpa `requireTLS`, server atau perantara yang
+     tidak menawarkan STARTTLS membuat sandi email terkirim tanpa enkripsi.
+     Pengecualiannya hanya server di mesin ini sendiri, untuk uji lokal. */
   const t = createTransport({
-    host: process.env.SMTP_HOST?.trim() || "smtp.hostinger.com",
+    host,
     port,
-    secure: port === 465,
+    secure,
+    requireTLS: !secure && !diMesinIni(host),
     auth: { user, pass: process.env.SMTP_PASS! },
   });
   try {
